@@ -1589,13 +1589,17 @@ function hallBgChoiceLabel(name) {
     return String(name || '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ') || 'Фон';
 }
 
+function isSpecialHallBgChoice(choice) {
+    return choice === 'random' || choice === 'none';
+}
+
 function getHallBgChoice() {
     let choice = 'random';
     try {
         const raw = localStorage.getItem(HALL_BG_CHOICE_KEY);
         if (raw) choice = String(raw);
     } catch (_) {}
-    if (choice !== 'random' && !getHallBgFileList().includes(choice)) {
+    if (!isSpecialHallBgChoice(choice) && !getHallBgFileList().includes(choice)) {
         choice = 'random';
         try {
             localStorage.setItem(HALL_BG_CHOICE_KEY, choice);
@@ -1610,7 +1614,9 @@ function pushHallBackgroundSync() {
 
 function setHallBgChoice(choice) {
     const list = getHallBgFileList();
-    const next = choice && choice !== 'random' && list.includes(choice) ? choice : 'random';
+    let next = 'random';
+    if (choice === 'none' || choice === 'random') next = choice;
+    else if (choice && list.includes(choice)) next = choice;
     try {
         localStorage.setItem(HALL_BG_CHOICE_KEY, next);
     } catch (_) {}
@@ -1623,9 +1629,10 @@ function renderHallBgChoice() {
     if (!root) return;
     const list = getHallBgFileList();
     const current = getHallBgChoice();
-    const items = [{ id: 'random', label: 'Случайный', file: '' }].concat(
-        list.map((name) => ({ id: name, label: hallBgChoiceLabel(name), file: name }))
-    );
+    const items = [
+        { id: 'random', label: 'Случайный', file: '', kind: 'random' },
+        { id: 'none', label: 'Без фона', file: '', kind: 'none' }
+    ].concat(list.map((name) => ({ id: name, label: hallBgChoiceLabel(name), file: name, kind: 'file' })));
     root.textContent = '';
     items.forEach((item) => {
         const wrap = document.createElement('div');
@@ -1635,7 +1642,10 @@ function renderHallBgChoice() {
         btn.className = 'hall-bg-option' + (item.id === current ? ' is-selected' : '');
         btn.setAttribute('role', 'radio');
         btn.setAttribute('aria-checked', item.id === current ? 'true' : 'false');
-        btn.setAttribute('aria-label', item.file ? item.label + ', ' + item.file : item.label);
+        btn.setAttribute(
+            'aria-label',
+            item.file ? item.label + ', ' + item.file : item.label
+        );
         if (item.file) {
             const img = document.createElement('img');
             img.alt = '';
@@ -1643,7 +1653,8 @@ function renderHallBgChoice() {
             btn.appendChild(img);
         } else {
             const mark = document.createElement('span');
-            mark.className = 'hall-bg-option-random';
+            mark.className =
+                item.kind === 'none' ? 'hall-bg-option-none' : 'hall-bg-option-random';
             mark.setAttribute('aria-hidden', 'true');
             btn.appendChild(mark);
         }
@@ -4015,6 +4026,7 @@ function applyFlexibleCountDensity(el, count) {
     if (!el) return;
     const n = Number(count) || 0;
     el.dataset.count = String(n);
+    el.classList.toggle('ft-density-few', n > 0 && n <= 4);
     el.classList.toggle('ft-density-dense', n >= 9);
     el.classList.toggle('ft-density-lots', n >= 17);
 }

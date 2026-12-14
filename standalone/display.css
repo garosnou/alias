@@ -1024,13 +1024,12 @@ html, body {
     overflow: hidden;
 }
 
-.display-tournament-wait:has(#display-ft-call-wrap.ft-density-dense:not(.hidden)),
-.display-tournament-wait:has(#display-ft-call-wrap.ft-density-lots:not(.hidden)),
 .display-tournament-wait:has(#display-ft-match-wrap.ft-density-dense:not(.hidden)),
 .display-tournament-wait:has(#display-ft-match-wrap.ft-density-lots:not(.hidden)) {
     justify-content: flex-start;
 }
 
+.display-tournament-wait:has(#display-ft-call-wrap:not(.hidden)) .display-tournament-kicker,
 .display-tournament-wait:has(#display-ft-match-wrap:not(.hidden)) .display-tournament-kicker {
     display: none !important;
 }
@@ -1073,12 +1072,16 @@ html, body {
 /* Гибкий турнир — зал (карточки как у ведущего) */
 .display-ft-call-wrap {
     width: 100%;
-    max-width: min(1100px, 96vw);
+    max-width: min(1320px, 96vw);
     text-align: center;
     display: flex;
     flex-direction: column;
     min-height: 0;
-    flex: 1 1 auto;
+    flex: 0 1 auto;
+}
+
+.display-ft-call-wrap.ft-density-few {
+    max-width: min(1080px, 94vw);
 }
 
 .display-ft-call-wrap.ft-density-dense,
@@ -1118,15 +1121,18 @@ html, body {
     flex-wrap: wrap;
     justify-content: center;
     align-items: stretch;
+    align-content: flex-start;
     gap: clamp(1rem, 2.5vw, 1.75rem);
     min-height: 0;
-    flex: 1 1 auto;
+    flex: 0 1 auto;
+    width: 100%;
 }
 
 .display-ft-cards.ft-density-dense,
 .display-ft-cards.ft-density-lots {
     display: grid;
-    align-content: stretch;
+    align-content: start;
+    align-items: start;
 }
 
 .display-ft-cards.ft-density-dense {
@@ -1136,13 +1142,15 @@ html, body {
 
 .display-ft-cards.ft-density-lots {
     grid-template-columns: repeat(8, minmax(0, 1fr));
-    grid-auto-rows: minmax(0, 1fr);
+    grid-auto-rows: auto;
     gap: 8px;
 }
 
 .display-ft-card {
-    flex: 1 1 min(220px, 30vw);
+    flex: 0 1 auto;
+    width: min(300px, 42vw);
     max-width: 340px;
+    height: auto;
     background: rgba(255, 255, 255, 0.1);
     border-radius: 18px;
     padding: clamp(1.25rem, 2.5vw, 1.75rem) clamp(1.35rem, 2.8vw, 2rem);
@@ -1153,10 +1161,18 @@ html, body {
     min-width: 0;
 }
 
+.display-ft-cards.ft-density-few .display-ft-card {
+    width: min(460px, 46vw);
+    max-width: 500px;
+    padding: clamp(1.5rem, 3vw, 2.25rem) clamp(1.6rem, 3.2vw, 2.4rem);
+}
+
 .display-ft-cards.ft-density-dense .display-ft-card,
 .display-ft-cards.ft-density-lots .display-ft-card {
     flex: none;
+    width: auto;
     max-width: none;
+    align-self: start;
 }
 
 .display-ft-cards.ft-density-lots .display-ft-card {
@@ -1164,7 +1180,7 @@ html, body {
     padding: 0.55rem 0.6rem;
     display: flex;
     flex-direction: column;
-    justify-content: center;
+    justify-content: flex-start;
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
 }
 

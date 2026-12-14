@@ -78,13 +78,14 @@
         if (!el) return;
         var n = Number(count) || 0;
         el.dataset.count = String(n);
+        el.classList.toggle('ft-density-few', n > 0 && n <= 4);
         el.classList.toggle('ft-density-dense', n >= 9);
         el.classList.toggle('ft-density-lots', n >= 17);
     }
 
     function clearFtDensity(el) {
         if (!el) return;
-        el.classList.remove('ft-density-dense', 'ft-density-lots');
+        el.classList.remove('ft-density-few', 'ft-density-dense', 'ft-density-lots');
         delete el.dataset.count;
     }
 
@@ -124,6 +125,7 @@
 
     function normalizeIdleBgChoice(choice, list) {
         var name = String(choice || '').trim();
+        if (name === 'none') return 'none';
         if (!name || name === 'random') return 'random';
         var base = name.replace(/\\/g, '/').split('/').pop();
         if (!base || !list || list.indexOf(base) < 0) return 'random';
@@ -140,9 +142,26 @@
         return normalizeIdleBgChoice(choice, list);
     }
 
+    function hideIdleBgVisual() {
+        idleBgShownFile = '';
+        if (idleEl) idleEl.classList.remove('display-idle--has-bg');
+        if (idleBgEl) {
+            idleBgEl.style.backgroundImage = '';
+            idleBgEl.hidden = true;
+        }
+    }
+
     function applyIdleBgSelection(list, choice) {
         var wanted = normalizeIdleBgChoice(choice, list);
-        var key = wanted + '\n' + list.join('\n');
+        var key = wanted + '\n' + (list || []).join('\n');
+        if (wanted === 'none') {
+            idleBgEnabled = false;
+            hideIdleBgVisual();
+            idleBgAppliedKey = key;
+            return;
+        }
+        idleBgEnabled = true;
+        if (idleEl) idleEl.classList.add('display-idle--has-bg');
         if (wanted !== 'random') {
             if (idleBgShownFile === wanted) {
                 idleBgAppliedKey = key;
@@ -161,19 +180,12 @@
     function disableIdleBgMode() {
         idleBgPool = [];
         idleBgEnabled = false;
-        idleBgShownFile = '';
         idleBgAppliedKey = '';
-        if (idleEl) idleEl.classList.remove('display-idle--has-bg');
-        if (idleBgEl) {
-            idleBgEl.style.backgroundImage = '';
-            idleBgEl.hidden = true;
-        }
+        hideIdleBgVisual();
     }
 
     function enableIdleBgMode(list, choice) {
         idleBgPool = list.slice();
-        idleBgEnabled = true;
-        if (idleEl) idleEl.classList.add('display-idle--has-bg');
         applyIdleBgSelection(idleBgPool, choice);
     }
 
@@ -329,11 +341,17 @@
             })
             .then(function (list) {
                 if (seq !== idleBgLoadSeq) return;
+                var wanted = readIdleBgChoice(source, list);
+                if (wanted === 'none') {
+                    idleBgPool = list.slice();
+                    applyIdleBgSelection(list, 'none');
+                    return;
+                }
                 if (!list.length) {
                     disableIdleBgMode();
                     return;
                 }
-                enableIdleBgMode(list, readIdleBgChoice(source, list));
+                enableIdleBgMode(list, wanted);
             })
             .catch(function () {
                 if (seq !== idleBgLoadSeq) return;
@@ -1014,7 +1032,8 @@
     function renderTournamentHall(twBoard) {
         var kickerEl = displayTournamentWait ? displayTournamentWait.querySelector('.display-tournament-kicker') : null;
         if (kickerEl) {
-            var hideKicker = twBoard.hallMode === 'flexible-match';
+            var hideKicker =
+                twBoard.hallMode === 'flexible-match' || twBoard.hallMode === 'flexible-call';
             kickerEl.classList.toggle('hidden', hideKicker);
             if (!hideKicker) kickerEl.textContent = twBoard.boardTitle || 'Турнир';
         }
@@ -1130,6 +1149,15 @@
 
     function setViews(state) {
         lastIdleBgState = state || null;
+        if (state && state.idleBgChoice) {
+            try {
+                localStorage.setItem(HALL_BG_CHOICE_KEY, String(state.idleBgChoice));
+            } catch (e) {}
+            if (String(state.idleBgChoice) === 'none') {
+                idleBgEnabled = false;
+                hideIdleBgVisual();
+            }
+        }
         syncGameBannerFromState(state);
         var phase = state.phase || 'idle';
         var screenId = state.screenId || '';
