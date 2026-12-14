@@ -69,6 +69,20 @@
     var lastGameBannerSrcApplied = '';
     var cachedHallBannerHeightPx = 0;
 
+    function applyFtDensity(el, count) {
+        if (!el) return;
+        var n = Number(count) || 0;
+        el.dataset.count = String(n);
+        el.classList.toggle('ft-density-dense', n >= 9);
+        el.classList.toggle('ft-density-lots', n >= 17);
+    }
+
+    function clearFtDensity(el) {
+        if (!el) return;
+        el.classList.remove('ft-density-dense', 'ft-density-lots');
+        delete el.dataset.count;
+    }
+
     function normalizeBgManifest(data) {
         if (!data) return [];
         var raw = Array.isArray(data) ? data : data.images || data.files || [];
@@ -749,6 +763,8 @@
                 grid.style.setProperty('--display-fr-rows', String(rowCount));
                 grid.dataset.rows = String(rowCount);
                 grid.dataset.playerCols = String(maxP);
+                applyFtDensity(grid, rowCount);
+                if (resultsEl) applyFtDensity(resultsEl, rowCount);
 
                 var headRow2 = document.createElement('div');
                 headRow2.className = 'display-fr-head display-fr-matrix-row';
@@ -812,7 +828,11 @@
 
     function renderTournamentHall(twBoard) {
         var kickerEl = displayTournamentWait ? displayTournamentWait.querySelector('.display-tournament-kicker') : null;
-        if (kickerEl) kickerEl.textContent = twBoard.boardTitle || 'Турнир';
+        if (kickerEl) {
+            var hideKicker = twBoard.hallMode === 'flexible-match';
+            kickerEl.classList.toggle('hidden', hideKicker);
+            if (!hideKicker) kickerEl.textContent = twBoard.boardTitle || 'Турнир';
+        }
 
         var classicWrap = document.getElementById('display-tw-classic');
         var ftCallWrap = document.getElementById('display-ft-call-wrap');
@@ -828,8 +848,10 @@
                 if (tEl) tEl.textContent = twBoard.roundTitle || 'Раунд';
                 if (sEl) sEl.textContent = twBoard.roundSubtitle || '';
                 var cards = document.getElementById('display-ft-cards');
+                applyFtDensity(ftCallWrap, twBoard.callTeams.length);
                 if (cards) {
                     cards.textContent = '';
+                    applyFtDensity(cards, twBoard.callTeams.length);
                     twBoard.callTeams.forEach(function (t) {
                         var card = document.createElement('div');
                         card.className = 'display-ft-card';
@@ -854,9 +876,12 @@
             if (ftMatchWrap) {
                 ftMatchWrap.classList.remove('hidden');
                 var scoresEl = document.getElementById('display-ft-match-scores');
+                var matchRows = twBoard.matchScores || [];
+                applyFtDensity(ftMatchWrap, matchRows.length);
                 if (scoresEl) {
                     scoresEl.textContent = '';
-                    (twBoard.matchScores || []).forEach(function (row, idx) {
+                    applyFtDensity(scoresEl, matchRows.length);
+                    matchRows.forEach(function (row, idx) {
                         var pill = document.createElement('div');
                         var isActive =
                             !twBoard.flexibleRoundComplete &&
@@ -1269,8 +1294,12 @@
                     hallDock.textContent = '';
                     if (hsb.mode === 'flexible') {
                         hallDock.classList.add('display-hall-scoreboard--flex-cards');
+                        applyFtDensity(hallDock, hsb.rows.length);
+                        if (gameEl) applyFtDensity(gameEl, hsb.rows.length);
                     } else {
                         hallDock.classList.remove('display-hall-scoreboard--flex-cards');
+                        clearFtDensity(hallDock);
+                        if (gameEl) clearFtDensity(gameEl);
                     }
                     hsb.rows.forEach(function (row, idx) {
                         var pill;
@@ -1310,6 +1339,8 @@
                     hallDock.classList.remove('display-hall-scoreboard--flex-cards');
                     hallDock.classList.add('hidden');
                     hallDock.textContent = '';
+                    clearFtDensity(hallDock);
+                    if (gameEl) clearFtDensity(gameEl);
                 }
             }
             return;

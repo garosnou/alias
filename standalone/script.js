@@ -86,8 +86,9 @@ let pairGameState = {
     maxSkipsPerPlayer: 0
 };
 
-/** Гибкий турнир: пул команд, раунды по 1–16 команд */
-const FLEXIBLE_MAX_TEAMS_IN_ROUND = 16;
+/** Гибкий турнир: пул команд и раунды по 1–32 команды */
+const FLEXIBLE_MAX_TEAMS = 32;
+const FLEXIBLE_MAX_TEAMS_IN_ROUND = FLEXIBLE_MAX_TEAMS;
 
 let flexibleTournamentState = {
     isFlexibleMode: false,
@@ -156,7 +157,9 @@ function flexPersistedSnapshotHasData(snap) {
 
 function applyFlexibleSnapshotToState(snap) {
     if (!snap || typeof snap !== 'object') return;
-    if (Array.isArray(snap.teams)) flexibleTournamentState.teams = snap.teams;
+    if (Array.isArray(snap.teams)) {
+        flexibleTournamentState.teams = snap.teams.slice(0, FLEXIBLE_MAX_TEAMS);
+    }
     if (typeof snap.gameTime === 'number' && snap.gameTime > 0) {
         flexibleTournamentState.gameTime = snap.gameTime;
     } else {
@@ -3356,6 +3359,7 @@ function updateHostPlayingScoreboard() {
         inner.className =
             'host-playing-scoreboard-inner host-ft-playing-inner' +
             (teamN >= 10 ? ' host-ft-teams-dense host-ft-teams-dense--game' : '');
+        applyFlexibleCountDensity(inner, teamN);
         inner.dataset.teamCount = String(teamN);
         inner.innerHTML = parts.join('');
         return;
@@ -3768,9 +3772,23 @@ function flexibleAfterRoundToSetup() {
     if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
 }
 
+function applyFlexibleCountDensity(el, count) {
+    if (!el) return;
+    const n = Number(count) || 0;
+    el.dataset.count = String(n);
+    el.classList.toggle('ft-density-dense', n >= 9);
+    el.classList.toggle('ft-density-lots', n >= 17);
+}
+
+function syncFlexibleMaxTeamsCopy() {
+    document.querySelectorAll('[data-flexible-max-teams]').forEach((node) => {
+        node.textContent = String(FLEXIBLE_MAX_TEAMS);
+    });
+}
+
 function addFlexibleTeam(name, players) {
-    if (flexibleTournamentState.teams.length >= 16) {
-        showNotification('Максимум 16 команд');
+    if (flexibleTournamentState.teams.length >= FLEXIBLE_MAX_TEAMS) {
+        showNotification(`Максимум ${FLEXIBLE_MAX_TEAMS} команд`);
         return false;
     }
     if (!name || !String(name).trim()) {
@@ -3896,6 +3914,8 @@ function renderFlexibleTeamsList() {
     if (flexibleEditingTeamIndex != null && flexibleEditingTeamIndex >= flexibleTournamentState.teams.length) {
         flexibleEditingTeamIndex = null;
     }
+    applyFlexibleCountDensity(list, flexibleTournamentState.teams.length);
+    syncFlexibleMaxTeamsCopy();
     list.innerHTML = '';
     flexibleTournamentState.teams.forEach((team, index) => {
         const playingRow = isFlexibleTeamPlayingNextRound(index);
@@ -3961,8 +3981,11 @@ function renderFlexibleTeamsList() {
         info.className = 'team-info';
         const h4 = document.createElement('h4');
         h4.textContent = team.name;
+        h4.title = team.name;
         const p = document.createElement('p');
-        p.textContent = `Игроки: ${team.players.join(', ')}`;
+        const playersLine = `Игроки: ${team.players.join(', ')}`;
+        p.textContent = playersLine;
+        p.title = playersLine;
         info.appendChild(h4);
         info.appendChild(p);
 
@@ -4028,6 +4051,7 @@ function callFlexibleTeams() {
     const circleCount = getFlexibleRoundCircleCountForIndices(picks);
     const host = document.getElementById('ft-call-teams');
     if (host) {
+        applyFlexibleCountDensity(host, picks.length);
         host.innerHTML = picks.map(i => {
             const t = flexibleTournamentState.teams[i];
             const playing = getFlexibleRoundRosterPlayersForTeam(t, circleCount);
@@ -4040,6 +4064,7 @@ function callFlexibleTeams() {
             `;
         }).join('');
     }
+    applyFlexibleCountDensity(document.getElementById('flexible-tournament-call'), picks.length);
     showScreen('flexible-tournament-call');
     if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
 }
@@ -4175,6 +4200,8 @@ function updateFlexibleMatchScreen() {
         `;
     }).join('');
     info.classList.toggle('ft-match-info--many-teams', idxs.length >= 8);
+    applyFlexibleCountDensity(info, idxs.length);
+    applyFlexibleCountDensity(document.getElementById('flexible-tournament-match'), idxs.length);
     const circleCount = getFlexibleRoundCircleCount();
     const totalTurns = getFlexibleRoundTotalTurns();
     const natural = getFlexibleRoundMaxPlayers();
@@ -4193,7 +4220,7 @@ function updateFlexibleMatchScreen() {
             : 'по кругу команд: в каждом круге по одному объясняющему с каждой команды по очереди';
     info.innerHTML = `
         <h3>Текущие результаты</h3>
-        <div class="ft-score-strip host-ft-playing-inner host-ft-score-strip--match${idxs.length >= 6 ? ' host-ft-teams-dense host-ft-teams-dense--match' : ''}" data-team-count="${idxs.length}">${pills}</div>
+        <div class="ft-score-strip host-ft-playing-inner host-ft-score-strip--match${idxs.length >= 6 ? ' host-ft-teams-dense host-ft-teams-dense--match' : ''}${idxs.length >= 9 ? ' ft-density-dense' : ''}${idxs.length >= 17 ? ' ft-density-lots' : ''}" data-team-count="${idxs.length}" data-count="${idxs.length}">${pills}</div>
         <p><strong>Кругов в раунде:</strong> ${circlesHint}</p>
         <p><strong>Порядок ходов:</strong> ${orderHint}</p>
         <p><strong>Команд в раунде:</strong> ${idxs.length} · <strong>Всего ходов:</strong> ${totalTurns}</p>
@@ -4561,9 +4588,10 @@ function endFlexibleRound() {
     const headHtml = `<div class="ft-summary-head ft-summary-row" role="row"><span class="ft-summary-h ft-summary-h-team" role="columnheader">Команда</span>${columnHeaders.map((h) => `<span class="ft-summary-h ft-summary-h-player" role="columnheader" title="${escapeHtmlFlexible(h)}">${escapeHtmlFlexible(h)}</span>`).join('')}<span class="ft-summary-h ft-summary-h-num" role="columnheader">Итого</span></div>`;
 
     const sumEl = document.getElementById('flexible-round-summary');
+    applyFlexibleCountDensity(document.getElementById('flexible-round-results'), rowCount);
     if (sumEl) {
         sumEl.innerHTML = `
-            <div class="ft-summary-grid ft-summary-grid--by-players" role="table" aria-label="Итоги раунда" style="--ft-grid-cols: ${colTpl}; --ft-rows: ${rowCount}" data-rows="${rowCount}" data-player-cols="${maxP}">
+            <div class="ft-summary-grid ft-summary-grid--by-players${rowCount >= 9 ? ' ft-density-dense' : ''}${rowCount >= 17 ? ' ft-density-lots' : ''}" role="table" aria-label="Итоги раунда" style="--ft-grid-cols: ${colTpl}; --ft-rows: ${rowCount}" data-rows="${rowCount}" data-player-cols="${maxP}" data-count="${rowCount}">
                 ${headHtml}
                 <div class="ft-summary-body" role="rowgroup">
                     ${rowsHtml}

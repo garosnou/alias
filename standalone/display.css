@@ -252,6 +252,51 @@ html, body {
     -webkit-overflow-scrolling: touch;
 }
 
+.display-hall-scoreboard.display-hall-scoreboard--flex-cards.ft-density-dense,
+.display-hall-scoreboard.display-hall-scoreboard--flex-cards.ft-density-lots {
+    display: grid;
+    align-items: stretch;
+    justify-content: stretch;
+}
+
+.display-hall-scoreboard.ft-density-dense {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    width: min(96%, 1400px);
+    gap: 8px;
+}
+
+.display-hall-scoreboard.ft-density-lots {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    width: min(98%, 1760px);
+    max-height: min(46vh, 460px);
+    gap: 6px;
+    padding: 8px 10px;
+}
+
+.display-hall-scoreboard.ft-density-lots .display-hall-ft-card {
+    min-width: 0;
+    min-height: 0;
+    padding: 6px 8px;
+    gap: 0.12rem;
+}
+
+.display-hall-scoreboard.ft-density-lots .display-hall-ft-card-name {
+    font-size: clamp(0.68rem, 1.05vw, 0.88rem);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+    word-break: normal;
+}
+
+.display-hall-scoreboard.ft-density-lots .display-hall-ft-card-score {
+    font-size: clamp(1rem, 1.7vw, 1.3rem);
+}
+
+.display-game.ft-density-lots .display-game-main {
+    padding-top: clamp(28px, 5vh, 64px);
+}
+
 .display-hall-scoreboard.hidden {
     display: none;
 }
@@ -974,6 +1019,26 @@ html, body {
     background: linear-gradient(145deg, rgba(79, 70, 229, 0.92) 0%, rgba(118, 75, 162, 0.95) 100%);
 }
 
+.display-tournament-wait:has(#display-ft-call-wrap:not(.hidden)),
+.display-tournament-wait:has(#display-ft-match-wrap:not(.hidden)) {
+    overflow: hidden;
+}
+
+.display-tournament-wait:has(#display-ft-call-wrap.ft-density-dense:not(.hidden)),
+.display-tournament-wait:has(#display-ft-call-wrap.ft-density-lots:not(.hidden)),
+.display-tournament-wait:has(#display-ft-match-wrap.ft-density-dense:not(.hidden)),
+.display-tournament-wait:has(#display-ft-match-wrap.ft-density-lots:not(.hidden)) {
+    justify-content: flex-start;
+}
+
+.display-tournament-wait:has(#display-ft-match-wrap:not(.hidden)) .display-tournament-kicker {
+    display: none !important;
+}
+
+.display-tournament-wait:has(.ft-density-lots:not(.hidden)) {
+    padding: clamp(12px, 2vw, 28px);
+}
+
 .display-tournament-kicker {
     font-size: clamp(1rem, 2vw, 1.35rem);
     text-transform: uppercase;
@@ -1010,6 +1075,25 @@ html, body {
     width: 100%;
     max-width: min(1100px, 96vw);
     text-align: center;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1 1 auto;
+}
+
+.display-ft-call-wrap.ft-density-dense,
+.display-ft-call-wrap.ft-density-lots {
+    max-width: min(1840px, 96vw);
+}
+
+.display-ft-call-wrap.ft-density-lots .display-ft-call-h2 {
+    font-size: clamp(1.45rem, 3vw, 2.15rem);
+    margin-bottom: 0.4rem;
+}
+
+.display-ft-call-wrap.ft-density-lots .display-ft-call-sub {
+    margin-bottom: 0.75rem;
+    font-size: clamp(0.88rem, 1.5vw, 1.05rem);
 }
 
 .display-ft-call-h2 {
@@ -1035,6 +1119,25 @@ html, body {
     justify-content: center;
     align-items: stretch;
     gap: clamp(1rem, 2.5vw, 1.75rem);
+    min-height: 0;
+    flex: 1 1 auto;
+}
+
+.display-ft-cards.ft-density-dense,
+.display-ft-cards.ft-density-lots {
+    display: grid;
+    align-content: stretch;
+}
+
+.display-ft-cards.ft-density-dense {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: clamp(0.55rem, 1.2vw, 1rem);
+}
+
+.display-ft-cards.ft-density-lots {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+    gap: 8px;
 }
 
 .display-ft-card {
@@ -1047,6 +1150,39 @@ html, body {
     backdrop-filter: blur(12px);
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.2);
     text-align: center;
+    min-width: 0;
+}
+
+.display-ft-cards.ft-density-dense .display-ft-card,
+.display-ft-cards.ft-density-lots .display-ft-card {
+    flex: none;
+    max-width: none;
+}
+
+.display-ft-cards.ft-density-lots .display-ft-card {
+    border-radius: 12px;
+    padding: 0.55rem 0.6rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+}
+
+.display-ft-cards.ft-density-lots .display-ft-card-name {
+    font-size: clamp(0.85rem, 1.25vw, 1.15rem);
+    margin-bottom: 0.28rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.display-ft-cards.ft-density-lots .display-ft-card-players {
+    font-size: clamp(0.68rem, 1vw, 0.88rem);
+    line-height: 1.25;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
 }
 
 .display-ft-card-name {
@@ -1069,6 +1205,15 @@ html, body {
     width: 100%;
     max-width: min(960px, 94vw);
     text-align: center;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1 1 auto;
+}
+
+.display-ft-match-wrap.ft-density-dense,
+.display-ft-match-wrap.ft-density-lots {
+    max-width: min(1840px, 96vw);
 }
 
 .display-ft-match-label {
@@ -1084,7 +1229,71 @@ html, body {
     flex-wrap: wrap;
     justify-content: center;
     gap: clamp(0.75rem, 2vw, 1.25rem);
-    margin-bottom: clamp(1.75rem, 3vw, 2.5rem);
+    margin-bottom: 0;
+    flex: 1 1 auto;
+    min-height: 0;
+    align-content: start;
+}
+
+.display-ft-match-scores.ft-density-dense,
+.display-ft-match-scores.ft-density-lots {
+    display: grid;
+    align-items: stretch;
+}
+
+.display-ft-match-scores.ft-density-dense {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.65rem;
+}
+
+.display-ft-match-scores.ft-density-lots {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 0;
+}
+
+.display-ft-match-scores.ft-density-lots .display-ft-score-pill {
+    min-width: 0;
+    padding: 0.45rem 0.5rem;
+    gap: 0.15rem;
+}
+
+.display-ft-match-scores.ft-density-lots .display-ft-score-name {
+    font-size: clamp(0.72rem, 1.05vw, 0.95rem);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+}
+
+.display-ft-match-scores.ft-density-lots .display-ft-score-num {
+    font-size: clamp(1.15rem, 2vw, 1.55rem);
+}
+
+.display-ft-match-wrap.ft-density-lots .display-ft-match-label {
+    margin: 0 0 0.55rem;
+    font-size: clamp(0.75rem, 1.2vw, 0.9rem);
+}
+
+.display-ft-match-wrap.ft-density-lots .display-ft-next-stack {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: center;
+    column-gap: 1.5rem;
+    row-gap: 0.2rem;
+    padding: 0.55rem 1rem 0.65rem;
+}
+
+.display-ft-match-wrap.ft-density-lots .display-ft-next-lead {
+    flex: 1 0 100%;
+    font-size: clamp(1.15rem, 2vw, 1.5rem);
+    margin-bottom: 0.1rem;
+}
+
+.display-ft-match-wrap.ft-density-lots .display-ft-next-line {
+    font-size: clamp(0.95rem, 1.55vw, 1.2rem);
+    margin: 0;
 }
 
 .display-ft-score-pill {
@@ -1125,8 +1334,15 @@ html, body {
 
 .display-ft-match-next {
     text-align: center;
-    max-width: min(640px, 92vw);
-    margin: 0 auto;
+    width: 100%;
+    max-width: min(920px, 96vw);
+    margin: 0 auto 0.9rem;
+    flex-shrink: 0;
+}
+
+.display-ft-match-wrap.ft-density-lots .display-ft-match-next {
+    max-width: min(1400px, 96vw);
+    margin-bottom: 0.65rem;
 }
 
 .display-ft-next-stack {
@@ -1845,6 +2061,20 @@ html, body {
 .display-fr-grid.display-fr-table[data-rows="15"] .display-fr-row,
 .display-fr-grid.display-fr-table[data-rows="16"] .display-fr-row {
     font-size: clamp(0.98rem, 1.78vh, 1.32rem);
+}
+
+.display-fr-grid.display-fr-table.ft-density-lots {
+    grid-template-rows: auto repeat(var(--display-fr-rows, 8), minmax(0.78rem, 1fr));
+}
+
+.display-fr-grid.display-fr-table.ft-density-lots .display-fr-head {
+    font-size: clamp(0.62rem, 1.05vh, 0.82rem);
+    padding: clamp(6px, 0.9vh, 10px) 0 clamp(0.16rem, 0.35vh, 0.32rem);
+}
+
+.display-fr-grid.display-fr-table.ft-density-lots .display-fr-row {
+    font-size: clamp(0.72rem, 1.22vh, 0.98rem);
+    padding: 0;
 }
 
 .display-fr-grid.display-fr-table .display-fr-team {
