@@ -357,6 +357,59 @@ html, body {
     color: #86efac;
 }
 
+.display-hall-ft-card-stat-lbl,
+.display-ft-stat-lbl,
+.display-ft-place-stat-lbl,
+.display-ft-round-standings-lbl {
+    font-size: clamp(0.62rem, 1.1vw, 0.78rem);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.72);
+    line-height: 1.2;
+}
+
+.display-hall-scoreboard.ft-density-lots .display-hall-ft-card-stat-lbl,
+.display-ft-round-standings-grid.ft-density-lots .display-ft-stat-lbl,
+.display-ft-match-scores.ft-density-lots .display-ft-stat-lbl {
+    display: none;
+}
+
+.display-ft-round-standings {
+    width: 100%;
+    margin-top: clamp(0.7rem, 1.8vh, 1.3rem);
+}
+
+.display-ft-round-standings-lbl {
+    margin: 0 0 0.5rem;
+    letter-spacing: 0.14em;
+}
+
+.display-ft-round-standings-grid {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: clamp(0.45rem, 1.2vw, 0.85rem);
+}
+
+.display-ft-round-standings-grid.ft-density-dense,
+.display-ft-round-standings-grid.ft-density-lots {
+    display: grid;
+    width: 100%;
+}
+
+.display-ft-round-standings-grid.ft-density-dense {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.display-ft-round-standings-grid.ft-density-lots {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+
+.display-ft-place-stat-lbl {
+    margin-top: 0.05rem;
+}
+
 .display-hall-vs {
     font-weight: 700;
     opacity: 0.75;

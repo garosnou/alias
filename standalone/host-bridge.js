@@ -167,13 +167,24 @@
     }
 
     function scrapeFlexibleMatchScores() {
+        var fts = typeof flexibleTournamentState !== 'undefined' ? flexibleTournamentState : null;
+        if (fts && Array.isArray(fts.roundTeamIndices) && fts.roundTeamIndices.length) {
+            var scores = Array.isArray(fts.roundScores) ? fts.roundScores : [];
+            var skips = Array.isArray(fts.roundSkips) ? fts.roundSkips : [];
+            return fts.roundTeamIndices.map(function (ti, i) {
+                var t = fts.teams && fts.teams[ti];
+                return {
+                    name: t && t.name ? String(t.name) : '—',
+                    score: scores[i] != null ? Math.round(Number(scores[i]) || 0) : 0,
+                    skipped: skips[i] != null ? Math.max(0, Math.round(Number(skips[i]) || 0)) : 0
+                };
+            });
+        }
         var root = document.getElementById('ft-match-info');
         if (!root) return [];
         var out = [];
         var cards = root.querySelectorAll('.host-ft-score-card, .ft-score-pill');
         cards.forEach(function (pill) {
-            var strong = pill.querySelector('strong');
-            var score = strong ? safeText(strong) : '0';
             var nameEl = pill.querySelector('.host-ft-card-name');
             var name = nameEl
                 ? safeText(nameEl)
@@ -181,9 +192,17 @@
                       var clone = pill.cloneNode(true);
                       var st = clone.querySelector('strong');
                       if (st) st.remove();
+                      var lb = clone.querySelector('.host-ft-card-stat-lbl');
+                      if (lb) lb.remove();
                       return safeText(clone);
                   })();
-            if (name) out.push({ name: name, score: score });
+            var scoreAttr = pill.getAttribute('data-score');
+            var skipAttr = pill.getAttribute('data-skipped');
+            var strong = pill.querySelector('strong');
+            var raw = strong ? safeText(strong) : '0';
+            var score = scoreAttr != null && scoreAttr !== '' ? scoreAttr : raw.split('/')[0];
+            var skipped = skipAttr != null && skipAttr !== '' ? skipAttr : 0;
+            if (name) out.push({ name: name, score: score, skipped: skipped });
         });
         return out;
     }
@@ -331,10 +350,12 @@
                 title: podium.tie ? 'Ничья' : 'Победитель',
                 winners: podium.winners || [],
                 winnerScore: podium.winnerScore,
+                winnerSkipped: podium.winnerSkipped != null ? podium.winnerSkipped : 0,
                 tie: !!podium.tie,
                 second: podium.second || null,
                 third: podium.third || null,
-                teamCount: podium.teamCount || (podium.winners ? podium.winners.length : 0)
+                teamCount: podium.teamCount || (podium.winners ? podium.winners.length : 0),
+                standings: Array.isArray(podium.standings) ? podium.standings : []
             };
         }
         return null;
