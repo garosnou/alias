@@ -355,6 +355,53 @@ html, body {
     font-weight: 800;
     font-variant-numeric: tabular-nums;
     color: #86efac;
+    display: flex;
+    justify-content: center;
+    align-items: baseline;
+}
+
+.ft-pts-skip {
+    display: inline-flex;
+    align-items: baseline;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.ft-pts-skip .ft-pts {
+    color: #86efac;
+    font-weight: 800;
+}
+
+.ft-pts-skip .ft-pts-sep,
+.ft-stat-lbl-split .ft-pts-sep {
+    color: rgba(255, 255, 255, 0.4);
+    font-weight: 600;
+    font-size: 0.72em;
+    padding: 0 0.05em;
+}
+
+.ft-pts-skip .ft-sk {
+    color: #fca5a5;
+    font-weight: 800;
+    font-size: 0.58em;
+    line-height: 1;
+    text-shadow: 0 0 12px rgba(220, 38, 38, 0.32);
+}
+
+.display-ft-winner-score .ft-sk {
+    font-size: 0.42em;
+}
+
+.ft-stat-lbl-split .ft-pts-lbl {
+    color: inherit;
+}
+
+.ft-stat-lbl-split .ft-sk-lbl,
+.ft-stat-lbl-split .ft-sk-lbl-rest {
+    color: #fca5a5;
+    font-size: 0.86em;
+    font-weight: 700;
+    letter-spacing: 0.03em;
 }
 
 .display-hall-ft-card-stat-lbl,
@@ -1399,6 +1446,9 @@ html, body {
     font-weight: 800;
     color: #86efac;
     text-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
+    display: flex;
+    justify-content: center;
+    align-items: baseline;
 }
 
 .display-ft-match-next {
@@ -2159,6 +2209,9 @@ html, body {
     color: #86efac;
     font-variant-numeric: tabular-nums;
     text-shadow: 0 6px 28px rgba(0, 0, 0, 0.4);
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
 }
 
 .display-ft-winner--many .display-ft-winner-score,
@@ -2258,6 +2311,8 @@ html, body {
     font-size: clamp(1.2rem, 2.4vw, 1.7rem);
     color: #86efac;
     font-variant-numeric: tabular-nums;
+    display: flex;
+    align-items: baseline;
 }
 
 .display-results-generic {
