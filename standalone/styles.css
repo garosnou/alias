@@ -1693,6 +1693,9 @@ h2 {
     color: #86efac;
     font-variant-numeric: tabular-nums;
     text-shadow: 0 4px 20px rgba(0, 0, 0, 0.28);
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
 }
 
 .ft-winner--lots .ft-winner-score,
@@ -2694,6 +2697,24 @@ body.standalone-host .radio-group label {
     border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
+body.standalone-host .flexible-check-label {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    color: #fff;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+}
+
+body.standalone-host .flexible-check-label input {
+    margin-top: 0.28rem;
+    width: 1.05rem;
+    height: 1.05rem;
+    accent-color: #86efac;
+    flex-shrink: 0;
+}
+
 body.standalone-host .btn:focus-visible {
     outline: 2px solid #fef08a;
     outline-offset: 3px;
@@ -2805,6 +2826,53 @@ body.standalone-host .flexible-num-input {
     font-variant-numeric: tabular-nums;
     color: #86efac;
     margin: 0;
+    display: flex;
+    justify-content: center;
+    align-items: baseline;
+}
+
+.ft-pts-skip {
+    display: inline-flex;
+    align-items: baseline;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.ft-pts-skip .ft-pts {
+    color: #86efac;
+    font-weight: 800;
+}
+
+.ft-pts-skip .ft-pts-sep,
+.ft-stat-lbl-split .ft-pts-sep {
+    color: rgba(255, 255, 255, 0.4);
+    font-weight: 600;
+    font-size: 0.72em;
+    padding: 0 0.05em;
+}
+
+.ft-pts-skip .ft-sk {
+    color: #fca5a5;
+    font-weight: 800;
+    font-size: 0.58em;
+    line-height: 1;
+    text-shadow: 0 0 12px rgba(220, 38, 38, 0.32);
+}
+
+.ft-winner-score .ft-sk {
+    font-size: 0.42em;
+}
+
+.ft-stat-lbl-split .ft-pts-lbl {
+    color: inherit;
+}
+
+.ft-stat-lbl-split .ft-sk-lbl,
+.ft-stat-lbl-split .ft-sk-lbl-rest {
+    color: #fca5a5;
+    font-size: 0.86em;
+    font-weight: 700;
+    letter-spacing: 0.03em;
 }
 
 .host-ft-card-stat-lbl,

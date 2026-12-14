@@ -23,7 +23,7 @@ let gameState = {
     awaitingCustomWordPack: false,
     /** Раунд начался без слов (пакет пуст) — после дозагрузки нужен отсчёт/таймер как при обычном старте */
     timerNeverStarted: false,
-    /** Гибкий турнир: время вышло, остаётся последнее слово без подгрузки новых */
+    /** Гибкий турнир: время вышло, остаётся последнее слово без подгрузки новых (если разрешено настройкой) */
     finalWordPhase: false
 };
 
@@ -111,7 +111,9 @@ let flexibleTournamentState = {
     /** Сколько игроков «Игрок 1…» при быстром добавлении команды */
     defaultPlayersForQuickAdd: 3,
     /** interleaved — по одному с каждой команды по кругу; byTeam — сначала все ходы первой команды, затем второй */
-    turnOrder: 'interleaved'
+    turnOrder: 'interleaved',
+    /** Если false — на тайм-ауте текущее слово сразу пропадает и считается неугаданным */
+    allowGuessLastWord: false
 };
 
 const FLEXIBLE_STORAGE_KEY = 'alias-standalone-flexible-v1';
@@ -148,6 +150,7 @@ function writeFlexibleTournamentToStorage() {
             roundCirclesOverride: flexibleTournamentState.roundCirclesOverride,
             defaultPlayersForQuickAdd: flexibleTournamentState.defaultPlayersForQuickAdd,
             turnOrder: flexibleTournamentState.turnOrder === 'byTeam' ? 'byTeam' : 'interleaved',
+            allowGuessLastWord: !!flexibleTournamentState.allowGuessLastWord,
             nextRoundTeamIndices: Array.isArray(flexibleTournamentState.nextRoundTeamIndices)
                 ? flexibleTournamentState.nextRoundTeamIndices.slice()
                 : [],
@@ -200,6 +203,7 @@ function applyFlexibleSnapshotToState(snap) {
     const dq = parseInt(snap.defaultPlayersForQuickAdd, 10);
     flexibleTournamentState.defaultPlayersForQuickAdd = !Number.isNaN(dq) && dq >= 1 ? Math.min(dq, 20) : 3;
     flexibleTournamentState.turnOrder = snap.turnOrder === 'byTeam' ? 'byTeam' : 'interleaved';
+    flexibleTournamentState.allowGuessLastWord = snap.allowGuessLastWord === true;
     if (Array.isArray(snap.nextRoundTeamIndices)) {
         flexibleTournamentState.nextRoundTeamIndices = snap.nextRoundTeamIndices.slice();
     }
@@ -241,6 +245,7 @@ function resetFlexibleTournamentPersisted() {
     flexibleTournamentState.roundCirclesOverride = null;
     flexibleTournamentState.defaultPlayersForQuickAdd = 3;
     flexibleTournamentState.turnOrder = 'interleaved';
+    flexibleTournamentState.allowGuessLastWord = false;
     flexibleEditingTeamIndex = null;
     clearFlexibleRoundProgressOnly();
     try {
@@ -268,6 +273,8 @@ function syncFlexibleTournamentFormFields() {
         if (flexibleTournamentState.turnOrder === 'byTeam') ordByTeam.checked = true;
         else ordInter.checked = true;
     }
+    const lastWord = document.getElementById('flexible-allow-last-word');
+    if (lastWord) lastWord.checked = !!flexibleTournamentState.allowGuessLastWord;
 }
 
 function readFlexibleSettingsFromForm() {
@@ -298,10 +305,12 @@ function readFlexibleSettingsFromForm() {
     }
     const ordEl = document.querySelector('input[name="flexible-turn-order"]:checked');
     flexibleTournamentState.turnOrder = ordEl && ordEl.value === 'byTeam' ? 'byTeam' : 'interleaved';
+    const lastWordEl = document.getElementById('flexible-allow-last-word');
+    flexibleTournamentState.allowGuessLastWord = !!(lastWordEl && lastWordEl.checked);
 }
 
 function setupFlexibleTournamentFormListeners() {
-    ['flexible-tournament-time', 'flexible-max-skips', 'flexible-round-circles', 'flexible-quick-default-players'].forEach(id => {
+    ['flexible-tournament-time', 'flexible-max-skips', 'flexible-round-circles', 'flexible-quick-default-players', 'flexible-allow-last-word'].forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
         el.addEventListener('change', () => {
@@ -2417,7 +2426,7 @@ function startTimer() {
             updateTimer();
             if (gameState.timeRemaining <= 0) {
                 if (isFlexibleActiveRound()) {
-                    enterFlexibleFinalWordPhase();
+                    onFlexibleTimeExpired();
                 } else {
                     endGame();
                 }
@@ -2507,6 +2516,51 @@ function isFlexibleActiveRound() {
         flexibleTournamentState.roundTeamIndices &&
         flexibleTournamentState.roundTeamIndices.length
     );
+}
+
+function isFlexibleGuessLastWordAllowed() {
+    return !!(flexibleTournamentState && flexibleTournamentState.allowGuessLastWord);
+}
+
+function hideFlexibleCurrentWordOnScreens() {
+    const wordElement = document.getElementById('current-word');
+    if (wordElement) wordElement.textContent = '';
+    if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
+}
+
+function countFlexibleCurrentWordAsUnguessed() {
+    if (!gameState.words || !gameState.words.length) return;
+    if (gameState.currentWordIndex < 0 || gameState.currentWordIndex >= gameState.words.length) return;
+    const w = gameState.words[gameState.currentWordIndex];
+    if (!w) return;
+    gameState.skippedWords++;
+    gameState.skippedWordsList.push(w);
+}
+
+function endFlexibleTurnWithoutLastWordGuess() {
+    if (!gameState.isPlaying || !isFlexibleActiveRound()) return;
+    if (gameState.timerInterval) {
+        clearInterval(gameState.timerInterval);
+        gameState.timerInterval = null;
+    }
+    gameState.timeRemaining = 0;
+    countFlexibleCurrentWordAsUnguessed();
+    hideFlexibleCurrentWordOnScreens();
+    finalizeFlexibleTurnFromGame();
+}
+
+function onFlexibleTimeExpired() {
+    if (!gameState.isPlaying || gameState.isPaused) return;
+    if (!isFlexibleActiveRound()) {
+        endGame();
+        return;
+    }
+    if (gameState.finalWordPhase) return;
+    if (isFlexibleGuessLastWordAllowed()) {
+        enterFlexibleFinalWordPhase();
+        return;
+    }
+    endFlexibleTurnWithoutLastWordGuess();
 }
 
 function enterFlexibleFinalWordPhase() {
@@ -2602,9 +2656,14 @@ function nextWord() {
                 return;
             }
             if (isFlexibleActiveRound()) {
-                gameState.currentWordIndex = Math.max(0, gameState.words.length - 1);
-                showCurrentWord();
-                enterFlexibleFinalWordPhase();
+                if (isFlexibleGuessLastWordAllowed()) {
+                    gameState.currentWordIndex = Math.max(0, gameState.words.length - 1);
+                    showCurrentWord();
+                    enterFlexibleFinalWordPhase();
+                    return;
+                }
+                hideFlexibleCurrentWordOnScreens();
+                finalizeFlexibleTurnFromGame();
                 return;
             }
             endGame();
@@ -2666,7 +2725,11 @@ function endGame() {
         }
         if (!gameState.finalWordPhase) {
             gameState.isPaused = false;
-            enterFlexibleFinalWordPhase();
+            if (isFlexibleGuessLastWordAllowed()) {
+                enterFlexibleFinalWordPhase();
+                return;
+            }
+            endFlexibleTurnWithoutLastWordGuess();
             return;
         }
         finalizeFlexibleTurnFromGame();
@@ -3634,7 +3697,7 @@ function updateHostPlayingScoreboard() {
             }
             const nm = t ? t.name : '—';
             const activeCard = live && turn && turn.slot === i ? ' host-ft-card--active' : '';
-            return `<div class="host-ft-score-card${activeCard}" data-score="${Math.round(sc)}" data-skipped="${Math.round(sk)}"><span class="host-ft-card-name">${escapeHtmlFlexible(nm)}</span><strong class="host-ft-card-num">${formatFlexiblePointsSkipped(sc, sk)}</strong><span class="host-ft-card-stat-lbl">очки / пропущено</span></div>`;
+            return `<div class="host-ft-score-card${activeCard}" data-score="${Math.round(sc)}" data-skipped="${Math.round(sk)}"><span class="host-ft-card-name">${escapeHtmlFlexible(nm)}</span><strong class="host-ft-card-num">${renderFlexiblePointsSkippedHtml(sc, sk)}</strong><span class="host-ft-card-stat-lbl ft-stat-lbl-split">${renderFlexiblePointsSkippedLabelHtml()}</span></div>`;
         });
         const teamN = idxs.length;
         inner.className =
@@ -4053,6 +4116,7 @@ function showFlexibleTournamentFromMenu() {
             flexibleTournamentState.roundCirclesOverride = null;
             flexibleTournamentState.defaultPlayersForQuickAdd = 3;
             flexibleTournamentState.turnOrder = 'interleaved';
+            flexibleTournamentState.allowGuessLastWord = false;
         }
     }
 
@@ -4528,8 +4592,8 @@ function updateFlexibleMatchScreen() {
         return `
             <div class="host-ft-score-card${activeCard}" data-score="${Math.round(sc)}" data-skipped="${Math.round(sk)}">
                 <span class="host-ft-card-name">${t ? escapeHtmlFlexible(t.name) : '—'}</span>
-                <strong class="host-ft-card-num" id="ft-score-${i}">${formatFlexiblePointsSkipped(sc, sk)}</strong>
-                <span class="host-ft-card-stat-lbl">очки / пропущено</span>
+                <strong class="host-ft-card-num" id="ft-score-${i}">${renderFlexiblePointsSkippedHtml(sc, sk)}</strong>
+                <span class="host-ft-card-stat-lbl ft-stat-lbl-split">${renderFlexiblePointsSkippedLabelHtml()}</span>
             </div>
         `;
     }).join('');
@@ -4834,6 +4898,7 @@ function showFlexiblePlayerTurnResults() {
     initFlexibleTurnResultsWordEdit();
     refreshFlexiblePlayerTurnResultsUI();
     showScreen('flexible-turn-results');
+    if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
 }
 
 function confirmFlexibleTurnContinue() {
@@ -4888,6 +4953,34 @@ function ensureFlexibleRoundSkips() {
 
 function formatFlexiblePointsSkipped(score, skipped) {
     return Math.round(Number(score) || 0) + ' / ' + coerceFlexibleSkipCount(skipped);
+}
+
+function renderFlexiblePointsSkippedHtml(score, skipped) {
+    const sc = Math.round(Number(score) || 0);
+    const sk = coerceFlexibleSkipCount(skipped);
+    return (
+        `<span class="ft-pts-skip" aria-label="${sc} очки, ${sk} пропущено">` +
+        `<span class="ft-pts">${sc}</span>` +
+        `<span class="ft-pts-sep"> / </span>` +
+        `<span class="ft-sk">${sk}</span>` +
+        `</span>`
+    );
+}
+
+function renderFlexiblePointsSkippedLabelHtml(tie) {
+    if (tie) {
+        return (
+            `<span class="ft-pts-lbl">очков</span>` +
+            `<span class="ft-pts-sep"> / </span>` +
+            `<span class="ft-sk-lbl">пропусков</span>` +
+            `<span class="ft-sk-lbl-rest"> у каждого</span>`
+        );
+    }
+    return (
+        `<span class="ft-pts-lbl">очки</span>` +
+        `<span class="ft-pts-sep"> / </span>` +
+        `<span class="ft-sk-lbl">пропущено</span>`
+    );
 }
 
 function compareFlexibleRoundStanding(a, b) {
@@ -4955,8 +5048,8 @@ function renderFlexiblePlaceBlock(place, group) {
         <span class="ft-winner-place-rank">${place}</span>
         <div class="ft-winner-place-body">
             <div class="ft-winner-place-names">${names}</div>
-            <div class="ft-winner-place-score">${formatFlexiblePointsSkipped(group.score, group.skipped)}</div>
-            <div class="ft-winner-place-stat-lbl">очки / пропущено</div>
+            <div class="ft-winner-place-score">${renderFlexiblePointsSkippedHtml(group.score, group.skipped)}</div>
+            <div class="ft-winner-place-stat-lbl ft-stat-lbl-split">${renderFlexiblePointsSkippedLabelHtml()}</div>
         </div>
     </div>`;
 }
@@ -4971,14 +5064,13 @@ function renderFlexibleWinnerMarkup(podium) {
     if (podium.second || podium.third) {
         places = `<div class="ft-winner-podium">${renderFlexiblePlaceBlock(2, podium.second)}${renderFlexiblePlaceBlock(3, podium.third)}</div>`;
     }
-    const scoreLbl = podium.tie ? 'очков / пропусков у каждого' : 'очки / пропущено';
     const standings = renderFlexibleRoundStandingsStrip(podium.standings || []);
     return `<div class="ft-winner-confetti" aria-hidden="true"></div>
         <div class="ft-winner ${flexibleWinnerSizeClass(n)}${podium.tie ? ' ft-winner--tie' : ''}" data-winner-count="${n}" data-team-count="${podium.teamCount || n}" data-tie="${podium.tie ? '1' : '0'}" data-score="${podium.winnerScore}" data-skipped="${coerceFlexibleSkipCount(podium.winnerSkipped)}">
             <p class="ft-winner-kicker">${kicker}</p>
             <div class="ft-winner-names">${names}</div>
-            <div class="ft-winner-score">${escapeHtmlFlexible(formatFlexiblePointsSkipped(podium.winnerScore, podium.winnerSkipped))}</div>
-            <p class="ft-winner-score-lbl">${scoreLbl}</p>
+            <div class="ft-winner-score">${renderFlexiblePointsSkippedHtml(podium.winnerScore, podium.winnerSkipped)}</div>
+            <p class="ft-winner-score-lbl ft-stat-lbl-split">${renderFlexiblePointsSkippedLabelHtml(!!podium.tie)}</p>
             ${places}
             ${standings}
         </div>`;
@@ -4992,8 +5084,8 @@ function renderFlexibleRoundStandingsStrip(standings) {
             (r) => `
             <div class="host-ft-score-card" data-score="${Math.round(Number(r.score) || 0)}" data-skipped="${coerceFlexibleSkipCount(r.skipped)}">
                 <span class="host-ft-card-name">${escapeHtmlFlexible(r.name)}</span>
-                <strong class="host-ft-card-num">${formatFlexiblePointsSkipped(r.score, r.skipped)}</strong>
-                <span class="host-ft-card-stat-lbl">очки / пропущено</span>
+                <strong class="host-ft-card-num">${renderFlexiblePointsSkippedHtml(r.score, r.skipped)}</strong>
+                <span class="host-ft-card-stat-lbl ft-stat-lbl-split">${renderFlexiblePointsSkippedLabelHtml()}</span>
             </div>`
         )
         .join('');

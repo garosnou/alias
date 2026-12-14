@@ -838,10 +838,57 @@
         return Math.round(Number(score) || 0) + ' / ' + coerceFlexibleSkipCount(skipped);
     }
 
-    function appendPointsSkippedLabel(parent, extraClass) {
+    function appendFlexiblePointsSkipped(parent, score, skipped) {
+        var sc = Math.round(Number(score) || 0);
+        var sk = coerceFlexibleSkipCount(skipped);
+        var wrap = document.createElement('span');
+        wrap.className = 'ft-pts-skip';
+        wrap.setAttribute('aria-label', sc + ' очки, ' + sk + ' пропущено');
+        var pts = document.createElement('span');
+        pts.className = 'ft-pts';
+        pts.textContent = String(sc);
+        var sep = document.createElement('span');
+        sep.className = 'ft-pts-sep';
+        sep.textContent = ' / ';
+        var skEl = document.createElement('span');
+        skEl.className = 'ft-sk';
+        skEl.textContent = String(sk);
+        wrap.appendChild(pts);
+        wrap.appendChild(sep);
+        wrap.appendChild(skEl);
+        parent.appendChild(wrap);
+        return wrap;
+    }
+
+    function fillFlexiblePointsSkippedLabel(el, tie) {
+        if (!el) return el;
+        el.textContent = '';
+        el.classList.add('ft-stat-lbl-split');
+        var pts = document.createElement('span');
+        pts.className = 'ft-pts-lbl';
+        pts.textContent = tie ? 'очков' : 'очки';
+        var sep = document.createElement('span');
+        sep.className = 'ft-pts-sep';
+        sep.textContent = ' / ';
+        var sk = document.createElement('span');
+        sk.className = 'ft-sk-lbl';
+        sk.textContent = tie ? 'пропусков' : 'пропущено';
+        el.appendChild(pts);
+        el.appendChild(sep);
+        el.appendChild(sk);
+        if (tie) {
+            var rest = document.createElement('span');
+            rest.className = 'ft-sk-lbl-rest';
+            rest.textContent = ' у каждого';
+            el.appendChild(rest);
+        }
+        return el;
+    }
+
+    function appendPointsSkippedLabel(parent, extraClass, tie) {
         var lbl = document.createElement('span');
         lbl.className = extraClass || 'display-ft-stat-lbl';
-        lbl.textContent = 'очки / пропущено';
+        fillFlexiblePointsSkippedLabel(lbl, tie);
         parent.appendChild(lbl);
         return lbl;
     }
@@ -1012,10 +1059,10 @@
         });
         var sc = document.createElement('div');
         sc.className = 'display-ft-place-score';
-        sc.textContent = formatFlexiblePointsSkipped(group.score, group.skipped);
+        appendFlexiblePointsSkipped(sc, group.score, group.skipped);
         var sl = document.createElement('div');
         sl.className = 'display-ft-place-stat-lbl';
-        sl.textContent = 'очки / пропущено';
+        fillFlexiblePointsSkippedLabel(sl);
         body.appendChild(names);
         body.appendChild(sc);
         body.appendChild(sl);
@@ -1060,12 +1107,12 @@
 
         var score = document.createElement('div');
         score.className = 'display-ft-winner-score';
-        score.textContent = formatFlexiblePointsSkipped(podium.winnerScore, podium.winnerSkipped);
+        appendFlexiblePointsSkipped(score, podium.winnerScore, podium.winnerSkipped);
         root.appendChild(score);
 
         var lbl = document.createElement('p');
         lbl.className = 'display-ft-winner-score-lbl';
-        lbl.textContent = podium.tie ? 'очков / пропусков у каждого' : 'очки / пропущено';
+        fillFlexiblePointsSkippedLabel(lbl, !!podium.tie);
         root.appendChild(lbl);
 
         if (podium.second || podium.third) {
@@ -1097,7 +1144,7 @@
                 nm.textContent = row.name || '';
                 var scn = document.createElement('strong');
                 scn.className = 'display-ft-score-num';
-                scn.textContent = formatFlexiblePointsSkipped(row.score, row.skipped);
+                appendFlexiblePointsSkipped(scn, row.score, row.skipped);
                 card.appendChild(nm);
                 card.appendChild(scn);
                 appendPointsSkippedLabel(card, 'display-ft-stat-lbl');
@@ -1189,7 +1236,7 @@
                         nm.textContent = row.name || '';
                         var sc = document.createElement('strong');
                         sc.className = 'display-ft-score-num';
-                        sc.textContent = formatFlexiblePointsSkipped(row.score, row.skipped);
+                        appendFlexiblePointsSkipped(sc, row.score, row.skipped);
                         pill.appendChild(nm);
                         pill.appendChild(sc);
                         appendPointsSkippedLabel(pill, 'display-ft-stat-lbl');
@@ -1447,7 +1494,13 @@
             applyThemeCoverBg(resolveThemeCoverFromState(state), [gameThemeBgEl, pausedThemeBgEl]);
             applyGameBannerToDom('game');
             gameEl.classList.toggle('display-game--final-word', phase === 'final-word');
-            wordEl.textContent = state.word || '—';
+            if (state.word) {
+                wordEl.textContent = state.word;
+            } else if (phase === 'lobby') {
+                wordEl.textContent = '—';
+            } else {
+                wordEl.textContent = '';
+            }
             timerEl.textContent = String(state.timeRemaining != null ? state.timeRemaining : '');
             var p = typeof state.progress === 'number' ? state.progress : 100;
             if (progressFill) {
@@ -1624,7 +1677,7 @@
                             nm.textContent = row.name || '';
                             var sc = document.createElement('strong');
                             sc.className = 'display-hall-ft-card-score';
-                            sc.textContent = formatFlexiblePointsSkipped(row.score, row.skipped);
+                            appendFlexiblePointsSkipped(sc, row.score, row.skipped);
                             pill.appendChild(nm);
                             pill.appendChild(sc);
                             appendPointsSkippedLabel(pill, 'display-hall-ft-card-stat-lbl');
