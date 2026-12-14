@@ -12,6 +12,7 @@
     var lastBannerRevSentWithSrc = -1;
     var lastThemeCoverSent = '';
     window.__aliasBannerForceSync = true;
+    window.__aliasBannerReady = false;
 
     function safeText(el) {
         if (!el) return '';
@@ -591,51 +592,110 @@
         };
     }
 
+    function currentBanner() {
+        return typeof loadGameBannerPayload === 'function'
+            ? loadGameBannerPayload()
+            : { rev: 0, src: '', name: '' };
+    }
+
+    function postToDisplayWindow(msg) {
+        var dw = window.__aliasStandaloneDisplayWindow;
+        if (dw && !dw.closed) {
+            try {
+                dw.postMessage(msg, '*');
+                return true;
+            } catch (e2) {}
+        }
+        return false;
+    }
+
+    function sendBannerMedia() {
+        if (window.__aliasBannerReady === false && !(currentBanner().src)) return false;
+        var banner = currentBanner();
+        var msg = {
+            type: 'BANNER',
+            v: 1,
+            _ts: Date.now(),
+            _session: hostSession,
+            rev: banner.rev || 0,
+            src: banner.src || '',
+            name: banner.name || ''
+        };
+        var ok = false;
+        if (bc) {
+            try {
+                bc.postMessage(msg);
+                ok = true;
+            } catch (e) {}
+        }
+        if (postToDisplayWindow(msg)) ok = true;
+        if (ok) lastBannerRevSentWithSrc = banner.rev || 0;
+        return ok;
+    }
+
     function send(flash) {
         var p = buildState(flash);
-        var banner =
-            typeof loadGameBannerPayload === 'function'
-                ? loadGameBannerPayload()
-                : { rev: 0, src: '' };
+        var banner = currentBanner();
         p.state.gameBannerRev = banner.rev || 0;
+        p.state.gameBannerName = banner.name || '';
         var forceFull = !!window.__aliasBannerForceSync;
-        if (forceFull || lastBannerRevSentWithSrc !== (banner.rev || 0)) {
-            p.state.gameBannerSrc = banner.src || '';
-            lastBannerRevSentWithSrc = banner.rev || 0;
-            window.__aliasBannerForceSync = false;
-        }
+        var bannerReady = window.__aliasBannerReady !== false;
+        var includeSrc =
+            bannerReady && (forceFull || lastBannerRevSentWithSrc !== (banner.rev || 0));
+        window.__aliasBannerForceSync = false;
         var cover = p.state.themeCover || '';
         var coverKey = cover ? String(cover.length) + ':' + cover.slice(0, 64) : '';
         if (forceFull || coverKey !== lastThemeCoverSent) {
             lastThemeCoverSent = coverKey;
-            /* themeCover уже в state — отправляем при смене / полном sync */
         } else {
             delete p.state.themeCover;
             p.state.themeCoverKeep = true;
         }
         msgSeq++;
-        var msg = {
+        var liveState = includeSrc
+            ? Object.assign({}, p.state, { gameBannerSrc: banner.src || '' })
+            : p.state;
+        var lsState = Object.assign({}, liveState);
+        delete lsState.gameBannerSrc;
+        var liveMsg = {
             type: 'STATE',
             v: 1,
             flash: p.flash,
-            state: p.state,
+            state: liveState,
             _ts: Date.now(),
             _seq: msgSeq,
             _session: hostSession
         };
+        var lsMsg = {
+            type: 'STATE',
+            v: 1,
+            flash: p.flash,
+            state: lsState,
+            _ts: liveMsg._ts,
+            _seq: msgSeq,
+            _session: hostSession
+        };
+        var liveOk = false;
         if (bc) {
             try {
-                bc.postMessage(msg);
-            } catch (e) {}
+                bc.postMessage(liveMsg);
+                liveOk = true;
+            } catch (e) {
+                try {
+                    bc.postMessage(lsMsg);
+                    liveOk = true;
+                } catch (e3) {}
+            }
         }
         try {
-            localStorage.setItem(LS_KEY, JSON.stringify(msg));
+            localStorage.setItem(LS_KEY, JSON.stringify(lsMsg));
         } catch (e) {}
-        var dw = window.__aliasStandaloneDisplayWindow;
-        if (dw && !dw.closed) {
-            try {
-                dw.postMessage(msg, '*');
-            } catch (e2) {}
+        if (postToDisplayWindow(liveMsg)) liveOk = true;
+        else if (postToDisplayWindow(lsMsg)) liveOk = true;
+        if (includeSrc) {
+            if (liveOk) lastBannerRevSentWithSrc = banner.rev || 0;
+            else lastBannerRevSentWithSrc = -1;
+            sendBannerMedia();
         }
     }
 
@@ -643,6 +703,7 @@
         window.__aliasBannerForceSync = true;
         lastThemeCoverSent = '';
         send(null);
+        sendBannerMedia();
     }
 
     if (bc) {
@@ -674,6 +735,12 @@
 
     window.__aliasStandaloneHostPush = function (flash) {
         send(flash || null);
+    };
+
+    window.__aliasStandaloneHostPushBanner = function () {
+        window.__aliasBannerForceSync = true;
+        sendBannerMedia();
+        send(null);
     };
 
     function wrapPost(name) {

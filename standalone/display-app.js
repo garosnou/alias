@@ -69,6 +69,7 @@
     var idleBgAppliedKey = '';
     var cachedGameBannerRev = 0;
     var cachedGameBannerSrc = '';
+    var cachedGameBannerName = '';
     var lastGameBannerPanel = null;
     var lastGameBannerSrcApplied = '';
     var cachedHallBannerHeightPx = 0;
@@ -227,12 +228,16 @@
             seen[base] = true;
             out.push(base);
         }
-        if (state && state.idleBgFiles) {
+        if (state && Array.isArray(state.idleBgFiles)) {
             state.idleBgFiles.forEach(add);
+            return out;
         }
         try {
             var raw = localStorage.getItem(HALL_BG_STORAGE_KEY);
-            if (raw) JSON.parse(raw).forEach(add);
+            if (raw) {
+                JSON.parse(raw).forEach(add);
+                return out;
+            }
         } catch (e) {}
         normalizeBgManifest(window.ALIAS_BG_MANIFEST).forEach(add);
         return out;
@@ -256,6 +261,9 @@
     }
 
     function fetchBgImageList(state) {
+        if (state && Array.isArray(state.idleBgFiles)) {
+            return Promise.resolve(collectBgImageList(state));
+        }
         var local = collectBgImageList(state);
         if (local.length) {
             return Promise.resolve(local);
@@ -284,19 +292,31 @@
     }
 
     function verifyBgImageList(list) {
-        return new Promise(function (resolve) {
-            if (!list || !list.length) {
-                resolve([]);
-                return;
-            }
-            var probe = new Image();
-            probe.onload = function () {
-                resolve(list);
-            };
-            probe.onerror = function () {
-                resolve([]);
-            };
-            probe.src = idleBgAssetUrl(list[0]);
+        if (!list || !list.length) return Promise.resolve([]);
+        return Promise.all(
+            list.map(function (name) {
+                return new Promise(function (resolve) {
+                    var probe = new Image();
+                    var done = false;
+                    function finish(ok) {
+                        if (done) return;
+                        done = true;
+                        resolve(ok ? name : '');
+                    }
+                    probe.onload = function () {
+                        finish(true);
+                    };
+                    probe.onerror = function () {
+                        finish(false);
+                    };
+                    setTimeout(function () {
+                        finish(false);
+                    }, 2500);
+                    probe.src = idleBgAssetUrl(name);
+                });
+            })
+        ).then(function (names) {
+            return names.filter(Boolean);
         });
     }
 
@@ -330,15 +350,111 @@
         loadIdleBackgrounds(null, lastIdleBgState);
     }
 
+    var bannerStoreLoadRev = -1;
+
+    function persistBannerToStore() {
+        var store = window.AliasMediaStore;
+        if (!store) return;
+        if (cachedGameBannerSrc) {
+            Promise.resolve(
+                store.setBanner({
+                    rev: cachedGameBannerRev,
+                    src: cachedGameBannerSrc,
+                    name: cachedGameBannerName || ''
+                })
+            ).catch(function () {});
+            return;
+        }
+        if (!cachedGameBannerRev || !store.clearBanner) return;
+        Promise.resolve(store.clearBanner()).catch(function () {});
+    }
+
+    function applyCachedBannerIfVisible() {
+        if (lastGameBannerPanel === 'game' || lastGameBannerPanel === 'pause') {
+            lastGameBannerSrcApplied = '';
+            applyGameBannerToDom(lastGameBannerPanel);
+        }
+    }
+
+    function loadBannerFromStoreOrRequest(rev) {
+        if (!rev) {
+            cachedGameBannerSrc = '';
+            persistBannerToStore();
+            applyCachedBannerIfVisible();
+            return;
+        }
+        if (cachedGameBannerSrc && cachedGameBannerRev === rev) return;
+        if (bannerStoreLoadRev === rev) {
+            requestFullSync();
+            return;
+        }
+        bannerStoreLoadRev = rev;
+        var store = window.AliasMediaStore;
+        if (!store || typeof store.getBanner !== 'function') {
+            requestFullSync();
+            return;
+        }
+        store
+            .getBanner()
+            .then(function (payload) {
+                if (payload && payload.src && (payload.rev || 0) === rev) {
+                    cachedGameBannerSrc = payload.src;
+                    cachedGameBannerRev = payload.rev || rev;
+                    applyCachedBannerIfVisible();
+                    return;
+                }
+                requestFullSync();
+            })
+            .catch(function () {
+                requestFullSync();
+            });
+    }
+
+    function applyBannerPayload(d) {
+        if (!d) return;
+        if (
+            !d.src &&
+            cachedGameBannerSrc &&
+            d.rev &&
+            d.rev === cachedGameBannerRev
+        ) {
+            return;
+        }
+        if (!d.src && !cachedGameBannerSrc && d.rev) {
+            cachedGameBannerRev = d.rev || 0;
+            loadBannerFromStoreOrRequest(d.rev);
+            return;
+        }
+        cachedGameBannerRev = d.rev || 0;
+        cachedGameBannerSrc = d.src || '';
+        if (d.name) cachedGameBannerName = d.name;
+        persistBannerToStore();
+        applyCachedBannerIfVisible();
+    }
+
     function syncGameBannerFromState(state) {
         if (!state) return;
         if (state.gameBannerSrc !== undefined) {
+            if (
+                !state.gameBannerSrc &&
+                cachedGameBannerSrc &&
+                state.gameBannerRev &&
+                state.gameBannerRev === cachedGameBannerRev
+            ) {
+                return;
+            }
             cachedGameBannerSrc = state.gameBannerSrc || '';
             cachedGameBannerRev = state.gameBannerRev || 0;
-        } else if (state.gameBannerRev !== undefined && state.gameBannerRev !== cachedGameBannerRev) {
-            cachedGameBannerSrc = '';
-            cachedGameBannerRev = state.gameBannerRev || 0;
+            if (state.gameBannerName) cachedGameBannerName = state.gameBannerName;
+            persistBannerToStore();
+            return;
         }
+        if (state.gameBannerRev === undefined) return;
+        if (state.gameBannerRev === cachedGameBannerRev && (cachedGameBannerSrc || !state.gameBannerRev)) {
+            return;
+        }
+        cachedGameBannerRev = state.gameBannerRev || 0;
+        loadBannerFromStoreOrRequest(cachedGameBannerRev);
     }
 
     function updateHallBannerHeight() {
@@ -1546,6 +1662,10 @@
     var lastSession = 0;
 
     function applyIncoming(d) {
+        if (d && d.type === 'BANNER') {
+            applyBannerPayload(d);
+            return;
+        }
         if (!d || d.type !== 'STATE' || !d.state) return;
         if (typeof d._session === 'number') {
             if (lastSession && d._session < lastSession) return;
@@ -1590,9 +1710,9 @@
     });
 
     window.addEventListener('message', function (ev) {
-        if (!ev.data || ev.data.type !== 'STATE') return;
-        if (window.opener && ev.source !== window.opener) return;
-        applyIncoming(ev.data);
+        if (!ev.data) return;
+        if (window.opener && ev.source && ev.source !== window.opener) return;
+        if (ev.data.type === 'BANNER' || ev.data.type === 'STATE') applyIncoming(ev.data);
     });
 
     setInterval(function () {
@@ -1614,6 +1734,17 @@
     setTimeout(requestFullSync, 300);
 
     loadIdleBackgrounds();
+    if (window.AliasMediaStore && typeof window.AliasMediaStore.getBanner === 'function') {
+        window.AliasMediaStore.getBanner()
+            .then(function (payload) {
+                if (!payload || !payload.src) return;
+                if (cachedGameBannerSrc) return;
+                cachedGameBannerSrc = payload.src;
+                cachedGameBannerRev = payload.rev || 0;
+                applyCachedBannerIfVisible();
+            })
+            .catch(function () {});
+    }
 
     window.addEventListener('beforeunload', function () {
         if (bc) try { bc.close(); } catch (e) {}

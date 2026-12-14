@@ -124,6 +124,8 @@ const GAME_BANNER_STORAGE_KEY = 'alias-standalone-game-banner-v1';
 const GAME_BANNER_MAX_FILE_BYTES = 1200000;
 const THEME_COVER_MAX_FILE_BYTES = 900000;
 let pendingThemeCoverId = null;
+let gameBannerMemory = { rev: 0, src: '', name: '' };
+let gameBannerHydrated = false;
 
 function readFlexibleStorageSnapshot() {
     try {
@@ -291,6 +293,18 @@ document.addEventListener('DOMContentLoaded', function() {
     setupHallBackgroundControls();
     setupGameBannerControls();
     updateMainInfoBanner();
+    hydrateGameBannerFromStore().then(function () {
+        gameBannerHydrated = true;
+        window.__aliasBannerReady = true;
+        updateGameBannerStatus();
+        if (typeof window.__aliasStandaloneHostPush === 'function') {
+            window.__aliasBannerForceSync = true;
+            window.__aliasStandaloneHostPush(null);
+        }
+        if (typeof window.__aliasStandaloneHostPushBanner === 'function') {
+            window.__aliasStandaloneHostPushBanner();
+        }
+    });
 });
 
 function generateThemeId() {
@@ -909,6 +923,16 @@ function closeCustomWordPackDepletedOverlay() {
     if (el) el.classList.add('hidden');
 }
 
+function isCustomPackDepletedOverlayOpen() {
+    const el = document.getElementById('custom-pack-depleted-overlay');
+    return !!(el && !el.classList.contains('hidden'));
+}
+
+function dismissCustomWordPackDepleted() {
+    if (!isCustomPackDepletedOverlayOpen() && !(gameState && gameState.awaitingCustomWordPack)) return;
+    endGame();
+}
+
 function pauseForCustomWordPack() {
     gameState.isPaused = true;
     gameState.awaitingCustomWordPack = true;
@@ -921,9 +945,21 @@ function pauseForCustomWordPack() {
 }
 
 function setupCustomPackDepletedOverlay() {
+    const overlay = document.getElementById('custom-pack-depleted-overlay');
+    const dialog = overlay && overlay.querySelector('.custom-pack-depleted-dialog');
+    const closeBtn = document.getElementById('custom-pack-depleted-close');
     const importBtn = document.getElementById('custom-pack-depleted-import');
     const endBtn = document.getElementById('custom-pack-depleted-endgame');
     const fileInput = document.getElementById('custom-pack-depleted-input');
+    if (closeBtn) closeBtn.addEventListener('click', dismissCustomWordPackDepleted);
+    if (overlay) {
+        overlay.addEventListener('click', (ev) => {
+            if (ev.target === overlay) dismissCustomWordPackDepleted();
+        });
+    }
+    if (dialog) {
+        dialog.addEventListener('click', (ev) => ev.stopPropagation());
+    }
     if (importBtn) {
         importBtn.addEventListener('click', async () => {
             const files = fileInput && fileInput.files ? Array.from(fileInput.files) : [];
@@ -989,10 +1025,7 @@ function setupCustomPackDepletedOverlay() {
         });
     }
     if (endBtn) {
-        endBtn.addEventListener('click', () => {
-            closeCustomWordPackDepletedOverlay();
-            endGame();
-        });
+        endBtn.addEventListener('click', dismissCustomWordPackDepleted);
     }
 }
 
@@ -1252,29 +1285,139 @@ function updateSettingsUI() {
     updateGameBannerStatus();
 }
 
-function loadGameBannerPayload() {
+function emptyGameBannerPayload() {
+    return { rev: 0, src: '', name: '' };
+}
+
+function readGameBannerStorageRaw() {
     try {
         const raw = localStorage.getItem(GAME_BANNER_STORAGE_KEY);
-        if (!raw) return { rev: 0, src: '', name: '' };
+        if (!raw) return emptyGameBannerPayload();
         const data = JSON.parse(raw);
         return {
             rev: data.rev || 0,
-            src: data.src || '',
+            src: typeof data.src === 'string' ? data.src : '',
             name: data.name || ''
         };
     } catch (_) {
-        return { rev: 0, src: '', name: '' };
+        return emptyGameBannerPayload();
     }
 }
 
-function saveGameBannerPayload(payload) {
+function persistGameBannerMeta(payload) {
+    const meta = { rev: payload.rev || 0, name: payload.name || '' };
     try {
-        localStorage.setItem(GAME_BANNER_STORAGE_KEY, JSON.stringify(payload));
+        localStorage.setItem(GAME_BANNER_STORAGE_KEY, JSON.stringify(meta));
+        return true;
     } catch (_) {
-        showNotification('Не удалось сохранить баннер (слишком большой файл?)');
         return false;
     }
+}
+
+function persistGameBannerFullFallback(payload) {
+    try {
+        localStorage.setItem(GAME_BANNER_STORAGE_KEY, JSON.stringify(payload));
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
+function loadGameBannerPayload() {
+    if (gameBannerMemory && (gameBannerMemory.src || gameBannerMemory.rev)) {
+        return {
+            rev: gameBannerMemory.rev || 0,
+            src: gameBannerMemory.src || '',
+            name: gameBannerMemory.name || ''
+        };
+    }
+    const parsed = readGameBannerStorageRaw();
+    gameBannerMemory = parsed;
+    return parsed;
+}
+
+function pushGameBannerToHall() {
     window.__aliasBannerForceSync = true;
+    if (typeof window.__aliasStandaloneHostPush === 'function') {
+        window.__aliasStandaloneHostPush(null);
+    }
+    if (typeof window.__aliasStandaloneHostPushBanner === 'function') {
+        window.__aliasStandaloneHostPushBanner();
+    }
+}
+
+function persistGameBannerToStore(payload) {
+    const store = window.AliasMediaStore;
+    if (!store) {
+        return Promise.resolve(payload.src ? persistGameBannerFullFallback(payload) : persistGameBannerMeta(payload));
+    }
+    if (typeof store.primeMemory === 'function') store.primeMemory(payload);
+    const op = payload.src
+        ? store.setBanner(payload)
+        : store.clearBanner();
+    return Promise.resolve(op)
+        .then(function () {
+            persistGameBannerMeta(payload);
+            return true;
+        })
+        .catch(function () {
+            if (payload.src) {
+                if (persistGameBannerFullFallback(payload)) return true;
+                showNotification('Не удалось сохранить баннер (слишком большой файл?)');
+                return false;
+            }
+            persistGameBannerMeta(payload);
+            return true;
+        });
+}
+
+function hydrateGameBannerFromStore() {
+    const parsed = readGameBannerStorageRaw();
+    if (parsed.src) gameBannerMemory = parsed;
+    else gameBannerMemory = { rev: parsed.rev || 0, src: '', name: parsed.name || '' };
+    const store = window.AliasMediaStore;
+    if (!store || typeof store.getBanner !== 'function') {
+        return Promise.resolve(gameBannerMemory);
+    }
+    return store
+        .getBanner()
+        .then(function (stored) {
+            if (stored && stored.src) {
+                gameBannerMemory = stored;
+                persistGameBannerMeta(stored);
+                return gameBannerMemory;
+            }
+            if (parsed.src && typeof store.setBanner === 'function') {
+                gameBannerMemory = parsed;
+                return store.setBanner(parsed).then(function () {
+                    persistGameBannerMeta(parsed);
+                    return gameBannerMemory;
+                });
+            }
+            if (typeof store.primeMemory === 'function') store.primeMemory(gameBannerMemory);
+            return gameBannerMemory;
+        })
+        .catch(function () {
+            return gameBannerMemory;
+        });
+}
+
+function saveGameBannerPayload(payload) {
+    const next = {
+        rev: payload.rev || Date.now(),
+        src: payload.src || '',
+        name: payload.name || ''
+    };
+    gameBannerMemory = next;
+    if (window.AliasMediaStore && typeof window.AliasMediaStore.primeMemory === 'function') {
+        window.AliasMediaStore.primeMemory(next);
+    }
+    persistGameBannerMeta(next);
+    window.__aliasBannerForceSync = true;
+    persistGameBannerToStore(next).then(function (ok) {
+        if (ok === false) return;
+        pushGameBannerToHall();
+    });
     return true;
 }
 
@@ -1369,23 +1512,75 @@ function normalizeHallBgFileName(name) {
     return base;
 }
 
-function getHallBgFileList() {
+function uniqueHallBgNames(names) {
     const seen = new Set();
     const out = [];
-    const add = (name) => {
+    (names || []).forEach((name) => {
         const base = normalizeHallBgFileName(name);
         if (!base || seen.has(base)) return;
         seen.add(base);
         out.push(base);
-    };
+    });
+    return out;
+}
+
+function getDefaultHallBgFileList() {
+    return uniqueHallBgNames(window.ALIAS_BG_MANIFEST);
+}
+
+function readHallBgOverride() {
     try {
         const raw = localStorage.getItem(HALL_BG_STORAGE_KEY);
-        if (raw) JSON.parse(raw).forEach(add);
-    } catch (_) {}
-    if (Array.isArray(window.ALIAS_BG_MANIFEST)) {
-        window.ALIAS_BG_MANIFEST.forEach(add);
+        if (raw == null) return null;
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return null;
+        return uniqueHallBgNames(parsed);
+    } catch (_) {
+        return null;
     }
-    return out;
+}
+
+function writeHallBgOverride(names) {
+    try {
+        localStorage.setItem(HALL_BG_STORAGE_KEY, JSON.stringify(uniqueHallBgNames(names)));
+    } catch (_) {}
+}
+
+function getHallBgFileList() {
+    const override = readHallBgOverride();
+    if (override) return override;
+    return getDefaultHallBgFileList();
+}
+
+function refreshHallBgUiAndSync() {
+    updateHallBgStatus();
+    renderHallBgChoice();
+    pushHallBackgroundSync();
+}
+
+function resetHallBackgrounds() {
+    try {
+        localStorage.removeItem(HALL_BG_STORAGE_KEY);
+    } catch (_) {}
+    try {
+        localStorage.setItem(HALL_BG_CHOICE_KEY, 'random');
+    } catch (_) {}
+    showNotification('Фоны сброшены к встроенным');
+    refreshHallBgUiAndSync();
+}
+
+function deleteHallBackground(name) {
+    const base = normalizeHallBgFileName(name);
+    if (!base) return;
+    const next = getHallBgFileList().filter((n) => n !== base);
+    writeHallBgOverride(next);
+    showNotification('Фон удалён');
+    const choice = getHallBgChoice();
+    if (choice === base) {
+        setHallBgChoice('random');
+        return;
+    }
+    refreshHallBgUiAndSync();
 }
 
 function hallBgChoiceLabel(name) {
@@ -1433,6 +1628,8 @@ function renderHallBgChoice() {
     );
     root.textContent = '';
     items.forEach((item) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'hall-bg-option-wrap';
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'hall-bg-option' + (item.id === current ? ' is-selected' : '');
@@ -1455,7 +1652,21 @@ function renderHallBgChoice() {
         cap.textContent = item.label;
         btn.appendChild(cap);
         btn.addEventListener('click', () => setHallBgChoice(item.id));
-        root.appendChild(btn);
+        wrap.appendChild(btn);
+        if (item.file) {
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.className = 'hall-bg-option-delete';
+            del.setAttribute('aria-label', 'Удалить фон ' + item.label);
+            del.textContent = '×';
+            del.addEventListener('click', (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                deleteHallBackground(item.file);
+            });
+            wrap.appendChild(del);
+        }
+        root.appendChild(wrap);
     });
 }
 
@@ -1492,22 +1703,20 @@ function pickHallBackgroundFiles() {
 
 function onHallBackgroundFilesPicked(ev) {
     const files = Array.from(ev.target.files || []);
-    const names = files.map((f) => f.name).map(normalizeHallBgFileName).filter(Boolean);
+    const names = uniqueHallBgNames(files.map((f) => f.name));
     if (!names.length) return;
-    try {
-        localStorage.setItem(HALL_BG_STORAGE_KEY, JSON.stringify(names));
-    } catch (_) {}
-    updateHallBgStatus();
-    renderHallBgChoice();
+    writeHallBgOverride(names);
     showNotification('Список фонов обновлён: ' + names.length);
-    pushHallBackgroundSync();
+    refreshHallBgUiAndSync();
     ev.target.value = '';
 }
 
 function setupHallBackgroundControls() {
     const btn = document.getElementById('hall-bg-refresh-btn');
+    const resetBtn = document.getElementById('hall-bg-reset-btn');
     const inp = document.getElementById('hall-bg-file-input');
     if (btn) btn.addEventListener('click', pickHallBackgroundFiles);
+    if (resetBtn) resetBtn.addEventListener('click', resetHallBackgrounds);
     if (inp) inp.addEventListener('change', onHallBackgroundFilesPicked);
     updateHallBgStatus();
     renderHallBgChoice();
@@ -2384,12 +2593,24 @@ function resumeGame() {
 
 function endGame() {
     closeCustomWordPackDepletedOverlay();
+    const awaitingPack = !!(gameState && gameState.awaitingCustomWordPack);
+    if (gameState) gameState.awaitingCustomWordPack = false;
     if (
         gameState &&
         gameState.isPlaying &&
         isFlexibleActiveRound()
     ) {
+        const noWordLeft =
+            awaitingPack ||
+            !gameState.words.length ||
+            gameState.currentWordIndex >= gameState.words.length;
+        if (noWordLeft) {
+            gameState.isPaused = false;
+            finalizeFlexibleTurnFromGame();
+            return;
+        }
         if (!gameState.finalWordPhase) {
+            gameState.isPaused = false;
             enterFlexibleFinalWordPhase();
             return;
         }
@@ -3453,6 +3674,13 @@ function isGameKeyboardTargetIgnored(target) {
 // Управление с клавиатуры
 function setupKeyboardControls() {
     document.addEventListener('keydown', function(event) {
+        if (isCustomPackDepletedOverlayOpen()) {
+            if (event.key === 'Escape' || event.code === 'Escape') {
+                event.preventDefault();
+                dismissCustomWordPackDepleted();
+            }
+            return;
+        }
         if (!gameState.isPlaying) return;
         if (isGameKeyboardTargetIgnored(event.target)) return;
 
@@ -3593,9 +3821,19 @@ function markWordAsUsedImmediate(word) {
 function showNotification(message) {
     const notification = document.createElement('div');
     notification.className = 'notification';
-    notification.textContent = message;
+    const text = document.createElement('span');
+    text.className = 'notification-text';
+    text.textContent = message;
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'notification-close';
+    close.setAttribute('aria-label', 'Закрыть');
+    close.textContent = '×';
+    close.addEventListener('click', () => notification.remove());
+    notification.appendChild(text);
+    notification.appendChild(close);
     document.body.appendChild(notification);
-    setTimeout(() => { notification.remove(); }, 3000);
+    setTimeout(() => { if (notification.parentNode) notification.remove(); }, 5000);
 }
 
 /** Несколько .txt: объединение с дедупликацией, метаданные по каждому файлу */
