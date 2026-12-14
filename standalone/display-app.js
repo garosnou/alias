@@ -55,6 +55,10 @@
     var displayTournamentWait = document.getElementById('display-tournament-wait');
     var displayTwMatch = document.getElementById('display-tw-match');
     var displayTwPlayer = document.getElementById('display-tw-player');
+    var displayFtWinnerWrap = document.getElementById('display-ft-winner-wrap');
+    var displayFtWinnerInner = document.getElementById('display-ft-winner-inner');
+    var displayFtWinnerBg = document.getElementById('display-ft-winner-bg');
+    var displayFtConfetti = document.getElementById('display-ft-confetti');
 
     var flashTimer = null;
     var idleBgLoadSeq = 0;
@@ -691,139 +695,204 @@
         });
     }
 
-    function buildDisplayFrColTpl(maxP) {
-        if (maxP === 0) return 'minmax(9rem, 1.35fr) minmax(4rem, auto)';
-        return (
-            'minmax(9rem, 1.3fr) repeat(' +
-            maxP +
-            ', minmax(3.25rem, 1fr)) minmax(4rem, auto)'
-        );
+    function coerceFlexiblePlace(group) {
+        if (!group) return null;
+        var names = group.names;
+        if (typeof names === 'string' && names) names = [names];
+        if (!Array.isArray(names) || !names.length) return null;
+        return {
+            names: names.map(String),
+            score: Math.round(Number(group.score) || 0)
+        };
     }
 
-    function renderFlexibleRoundResults(r) {
-        var root = document.getElementById('display-results-flexible-round');
-        if (!root) return;
-        root.classList.remove('hidden');
-        var resultsEl = document.getElementById('display-results');
-        var grid = document.getElementById('display-fr-grid');
-        var foot = document.getElementById('display-fr-footnote');
-        if (grid) {
-            grid.textContent = '';
-            var rows = r.rows || [];
-            var colH = r.columnHeaders || [];
-            var legacy =
-                rows.length &&
-                rows[0] &&
-                Object.prototype.hasOwnProperty.call(rows[0], 'round') &&
-                !rows[0].cells;
+    function buildPodiumFromScoreRows(rows) {
+        var list = (rows || []).map(function (r) {
+            var name =
+                r && (r.name != null ? r.name : r.team) != null
+                    ? String(r.name != null ? r.name : r.team)
+                    : '—';
+            var raw =
+                r && r.score != null
+                    ? r.score
+                    : r && r.roundTotal != null
+                      ? r.roundTotal
+                      : 0;
+            return { name: name, score: Math.round(Number(raw) || 0) };
+        });
+        list.sort(function (a, b) {
+            if (b.score !== a.score) return b.score - a.score;
+            return a.name.localeCompare(b.name, 'ru');
+        });
+        var groups = [];
+        list.forEach(function (r) {
+            var last = groups[groups.length - 1];
+            if (last && last.score === r.score) last.names.push(r.name);
+            else groups.push({ score: r.score, names: [r.name] });
+        });
+        var first = groups[0] || { names: [], score: 0 };
+        return {
+            winners: first.names.slice(),
+            winnerScore: first.score,
+            tie: first.names.length > 1,
+            second: groups[1] ? { names: groups[1].names.slice(), score: groups[1].score } : null,
+            third: groups[2] ? { names: groups[2].names.slice(), score: groups[2].score } : null,
+            teamCount: list.length
+        };
+    }
 
-            if (legacy) {
-                grid.className = 'display-fr-grid';
-                var headRow = document.createElement('div');
-                headRow.className = 'display-fr-head';
-                ['Команда', 'Раунд', 'Всего'].forEach(function (label) {
-                    var c = document.createElement('div');
-                    c.className = 'display-fr-h';
-                    c.textContent = label;
-                    headRow.appendChild(c);
-                });
-                grid.appendChild(headRow);
-                rows.forEach(function (row) {
-                    var rowEl = document.createElement('div');
-                    rowEl.className = 'display-fr-row';
-                    var t1 = document.createElement('div');
-                    t1.className = 'display-fr-cell display-fr-team';
-                    t1.textContent = row.team || '';
-                    var t2 = document.createElement('div');
-                    t2.className = 'display-fr-cell display-fr-num';
-                    t2.textContent = row.round != null && row.round !== '' ? String(row.round) : '';
-                    var t3 = document.createElement('div');
-                    t3.className = 'display-fr-cell display-fr-num display-fr-total';
-                    t3.textContent = row.total != null && row.total !== '' ? String(row.total) : '';
-                    rowEl.appendChild(t1);
-                    rowEl.appendChild(t2);
-                    rowEl.appendChild(t3);
-                    grid.appendChild(rowEl);
-                });
+    function normalizeFlexiblePodium(src) {
+        if (!src) return null;
+        if (Array.isArray(src.winners) && src.winners.length) {
+            return {
+                winners: src.winners.map(String),
+                winnerScore: Math.round(Number(src.winnerScore) || 0),
+                tie: src.tie === true || src.winners.length > 1,
+                second: coerceFlexiblePlace(src.second),
+                third: coerceFlexiblePlace(src.third),
+                teamCount: src.teamCount || src.winners.length
+            };
+        }
+        if (src.podium) return normalizeFlexiblePodium(src.podium);
+        if (src.matchScores && src.matchScores.length) return buildPodiumFromScoreRows(src.matchScores);
+        if (src.rows && src.rows.length) return buildPodiumFromScoreRows(src.rows);
+        return null;
+    }
+
+    function winnerSizeClass(n) {
+        if (n <= 1) return 'display-ft-winner--solo';
+        if (n <= 4) return 'display-ft-winner--few';
+        if (n <= 12) return 'display-ft-winner--many';
+        return 'display-ft-winner--lots';
+    }
+
+    function applyWinnerBackground() {
+        if (!displayFtWinnerWrap || !displayFtWinnerBg) return;
+        function paint() {
+            if (idleBgEnabled && idleBgShownFile) {
+                displayFtWinnerBg.style.backgroundImage =
+                    "url('" + idleBgAssetUrl(idleBgShownFile) + "')";
+                displayFtWinnerBg.hidden = false;
+                displayFtWinnerWrap.classList.add('display-ft-winner-wrap--has-bg');
             } else {
-                grid.className = 'display-fr-grid display-fr-grid--matrix display-fr-table';
-                var maxP = colH.length;
-                if (!maxP && rows[0] && rows[0].cells) {
-                    maxP = rows[0].cells.length;
-                }
-                if (!colH.length && maxP) {
-                    colH = [];
-                    for (var ji = 0; ji < maxP; ji++) {
-                        colH.push('Игрок ' + (ji + 1));
-                    }
-                }
-                var colTpl = buildDisplayFrColTpl(maxP);
-                var rowCount = rows.length;
-                grid.style.setProperty('--display-fr-cols', colTpl);
-                grid.style.setProperty('--display-fr-rows', String(rowCount));
-                grid.dataset.rows = String(rowCount);
-                grid.dataset.playerCols = String(maxP);
-                applyFtDensity(grid, rowCount);
-                if (resultsEl) applyFtDensity(resultsEl, rowCount);
-
-                var headRow2 = document.createElement('div');
-                headRow2.className = 'display-fr-head display-fr-matrix-row';
-                var hTeam = document.createElement('div');
-                hTeam.className = 'display-fr-h display-fr-h-team';
-                hTeam.textContent = 'Команда';
-                headRow2.appendChild(hTeam);
-                colH.forEach(function (label) {
-                    var hc = document.createElement('div');
-                    hc.className = 'display-fr-h display-fr-h-player';
-                    hc.textContent = label;
-                    hc.title = label;
-                    headRow2.appendChild(hc);
-                });
-                var hnTotal = document.createElement('div');
-                hnTotal.className = 'display-fr-h display-fr-h-num';
-                hnTotal.textContent = 'Итого';
-                headRow2.appendChild(hnTotal);
-                grid.appendChild(headRow2);
-
-                var bodyWrap = document.createElement('div');
-                bodyWrap.className = 'display-fr-body';
-                bodyWrap.setAttribute('role', 'rowgroup');
-                grid.appendChild(bodyWrap);
-
-                rows.forEach(function (row) {
-                    var rowEl = document.createElement('div');
-                    rowEl.className = 'display-fr-row display-fr-matrix-row';
-                    var t0 = document.createElement('div');
-                    t0.className = 'display-fr-cell display-fr-team';
-                    var teamName = row.team || '';
-                    t0.textContent = teamName;
-                    t0.title = teamName;
-                    rowEl.appendChild(t0);
-                    var cells = row.cells || [];
-                    for (var ci = 0; ci < maxP; ci++) {
-                        var td = document.createElement('div');
-                        td.className = 'display-fr-cell display-fr-num display-fr-pcell';
-                        var v = cells[ci];
-                        td.textContent = v != null && v !== '' ? String(v) : '—';
-                        rowEl.appendChild(td);
-                    }
-                    var tr = document.createElement('div');
-                    tr.className = 'display-fr-cell display-fr-num display-fr-round-total';
-                    tr.textContent =
-                        row.roundTotal != null && row.roundTotal !== ''
-                            ? String(row.roundTotal)
-                            : row.total != null && row.total !== ''
-                              ? String(row.total)
-                              : '';
-                    rowEl.appendChild(tr);
-                    bodyWrap.appendChild(rowEl);
-                });
+                displayFtWinnerBg.style.backgroundImage = '';
+                displayFtWinnerBg.hidden = true;
+                displayFtWinnerWrap.classList.remove('display-ft-winner-wrap--has-bg');
             }
         }
-        if (foot) {
-            foot.textContent = '';
-            foot.classList.add('hidden');
+        paint();
+        loadIdleBackgrounds(paint, lastIdleBgState);
+    }
+
+    function ensureHallConfetti() {
+        if (!displayFtConfetti || displayFtConfetti.childElementCount) return;
+        var colors = [
+            '#fde047',
+            '#86efac',
+            '#f9a8d4',
+            '#a5b4fc',
+            '#ffffff',
+            '#fdba74',
+            '#67e8f9',
+            '#fca5a5'
+        ];
+        var i;
+        for (i = 0; i < 56; i++) {
+            var s = document.createElement('i');
+            s.style.left = Math.random() * 100 + '%';
+            s.style.background = colors[i % colors.length];
+            s.style.animationDelay = (Math.random() * 2.6).toFixed(2) + 's';
+            s.style.animationDuration = (2.8 + Math.random() * 2.6).toFixed(2) + 's';
+            s.style.setProperty('--dx', (Math.random() * 42 - 21).toFixed(1) + 'vw');
+            s.style.setProperty('--rot', (420 + Math.random() * 500).toFixed(0) + 'deg');
+            s.style.width = 6 + Math.round(Math.random() * 8) + 'px';
+            s.style.height = 8 + Math.round(Math.random() * 12) + 'px';
+            if (i % 5 === 0) s.style.borderRadius = '50%';
+            displayFtConfetti.appendChild(s);
         }
+    }
+
+    function appendPlaceCard(parent, place, group) {
+        if (!group || !group.names || !group.names.length) return;
+        var card = document.createElement('div');
+        card.className = 'display-ft-place display-ft-place--' + place;
+        if (group.names.length >= 5) card.classList.add('display-ft-place--crowd');
+        var rank = document.createElement('span');
+        rank.className = 'display-ft-place-rank';
+        rank.textContent = String(place);
+        var body = document.createElement('div');
+        body.className = 'display-ft-place-body';
+        var names = document.createElement('div');
+        names.className = 'display-ft-place-names';
+        group.names.forEach(function (nm) {
+            var n = document.createElement('span');
+            n.className = 'display-ft-place-name';
+            n.textContent = nm;
+            names.appendChild(n);
+        });
+        var sc = document.createElement('div');
+        sc.className = 'display-ft-place-score';
+        sc.textContent = String(Math.round(Number(group.score) || 0));
+        body.appendChild(names);
+        body.appendChild(sc);
+        card.appendChild(rank);
+        card.appendChild(body);
+        parent.appendChild(card);
+    }
+
+    function showHallWinnerSlide(src) {
+        if (!displayFtWinnerWrap || !displayFtWinnerInner) return;
+        var podium = normalizeFlexiblePodium(src);
+        if (!podium || !podium.winners.length) {
+            displayFtWinnerWrap.classList.add('hidden');
+            return;
+        }
+        displayFtWinnerWrap.classList.remove('hidden');
+        displayFtWinnerWrap.dataset.winnerCount = String(podium.winners.length);
+        displayFtWinnerWrap.dataset.teamCount = String(podium.teamCount || podium.winners.length);
+        displayFtWinnerWrap.classList.toggle('display-ft-winner-wrap--tie', !!podium.tie);
+        applyWinnerBackground();
+        ensureHallConfetti();
+
+        displayFtWinnerInner.textContent = '';
+        var root = document.createElement('div');
+        root.className = 'display-ft-winner ' + winnerSizeClass(podium.winners.length);
+        if (podium.tie) root.classList.add('display-ft-winner--tie');
+
+        var kicker = document.createElement('p');
+        kicker.className = 'display-ft-winner-kicker';
+        kicker.textContent = podium.tie ? 'Ничья' : 'Победитель';
+        root.appendChild(kicker);
+
+        var names = document.createElement('div');
+        names.className = 'display-ft-winner-names';
+        podium.winners.forEach(function (nm) {
+            var n = document.createElement('div');
+            n.className = 'display-ft-winner-name';
+            n.textContent = nm;
+            names.appendChild(n);
+        });
+        root.appendChild(names);
+
+        var score = document.createElement('div');
+        score.className = 'display-ft-winner-score';
+        score.textContent = String(podium.winnerScore);
+        root.appendChild(score);
+
+        var lbl = document.createElement('p');
+        lbl.className = 'display-ft-winner-score-lbl';
+        lbl.textContent = podium.tie ? 'очков в раунде у каждого' : 'очков в раунде';
+        root.appendChild(lbl);
+
+        if (podium.second || podium.third) {
+            var podiumEl = document.createElement('div');
+            podiumEl.className = 'display-ft-podium';
+            appendPlaceCard(podiumEl, 2, podium.second);
+            appendPlaceCard(podiumEl, 3, podium.third);
+            root.appendChild(podiumEl);
+        }
+
+        displayFtWinnerInner.appendChild(root);
     }
 
     function renderTournamentHall(twBoard) {
@@ -873,6 +942,11 @@
         if (twBoard.hallMode === 'flexible-match') {
             if (classicWrap) classicWrap.classList.add('hidden');
             if (ftCallWrap) ftCallWrap.classList.add('hidden');
+            if (twBoard.flexibleRoundComplete) {
+                if (ftMatchWrap) ftMatchWrap.classList.add('hidden');
+                showHallWinnerSlide(twBoard.podium || { matchScores: twBoard.matchScores });
+                return;
+            }
             if (ftMatchWrap) {
                 ftMatchWrap.classList.remove('hidden');
                 var scoresEl = document.getElementById('display-ft-match-scores');
@@ -907,31 +981,24 @@
                 var nextEl = document.getElementById('display-ft-match-next');
                 if (nextEl) {
                     nextEl.textContent = '';
-                    if (twBoard.flexibleRoundComplete) {
-                        var done = document.createElement('div');
-                        done.className = 'display-ft-next-body display-ft-next-done';
-                        done.textContent = 'Все ходы раунда сыграны.';
-                        nextEl.appendChild(done);
-                    } else {
-                        var tn = twBoard.flexibleNextTeam || '';
-                        var pn = twBoard.flexibleNextPlayer || '';
-                        if (tn || pn) {
-                            var stack = document.createElement('div');
-                            stack.className = 'display-ft-next-stack';
-                            var lead = document.createElement('div');
-                            lead.className = 'display-ft-next-lead';
-                            lead.textContent = 'Следующий ход';
-                            var l1 = document.createElement('div');
-                            l1.className = 'display-ft-next-line';
-                            l1.textContent = 'Команда: ' + tn;
-                            var l2 = document.createElement('div');
-                            l2.className = 'display-ft-next-line';
-                            l2.textContent = 'Объясняет: ' + pn;
-                            stack.appendChild(lead);
-                            stack.appendChild(l1);
-                            stack.appendChild(l2);
-                            nextEl.appendChild(stack);
-                        }
+                    var tn = twBoard.flexibleNextTeam || '';
+                    var pn = twBoard.flexibleNextPlayer || '';
+                    if (tn || pn) {
+                        var stack = document.createElement('div');
+                        stack.className = 'display-ft-next-stack';
+                        var lead = document.createElement('div');
+                        lead.className = 'display-ft-next-lead';
+                        lead.textContent = 'Следующий ход';
+                        var l1 = document.createElement('div');
+                        l1.className = 'display-ft-next-line';
+                        l1.textContent = 'Команда: ' + tn;
+                        var l2 = document.createElement('div');
+                        l2.className = 'display-ft-next-line';
+                        l2.textContent = 'Объясняет: ' + pn;
+                        stack.appendChild(lead);
+                        stack.appendChild(l1);
+                        stack.appendChild(l2);
+                        nextEl.appendChild(stack);
                     }
                 }
             }
@@ -959,6 +1026,7 @@
         pausedEl.classList.add('hidden');
         if (resultsEl) resultsEl.classList.add('hidden');
         if (displayTournamentWait) displayTournamentWait.classList.add('hidden');
+        if (displayFtWinnerWrap) displayFtWinnerWrap.classList.add('hidden');
 
         if (phase === 'theme-picker') {
             clearThemeCoverBg();
@@ -1096,6 +1164,24 @@
                 screenId === 'flexible-tournament-call' ||
                 screenId === 'flexible-tournament-match') &&
             (canClassic || canFtCall || canFtMatch);
+
+        var showFtWinnerFromMatch =
+            displayFtWinnerWrap &&
+            twBoard &&
+            twBoard.hallMode === 'flexible-match' &&
+            twBoard.flexibleRoundComplete &&
+            (phase === 'tournament-wait' || screenId === 'flexible-tournament-match');
+        if (showFtWinnerFromMatch) {
+            clearThemeCoverBg();
+            if (hallDock) {
+                hallDock.classList.remove('display-hall-scoreboard--flex-cards');
+                hallDock.classList.add('hidden');
+                hallDock.textContent = '';
+            }
+            showHallWinnerSlide(twBoard.podium || { matchScores: twBoard.matchScores });
+            applyGameBannerToDom(null);
+            return;
+        }
 
         if (showTournament) {
             clearThemeCoverBg();
@@ -1346,15 +1432,30 @@
             return;
         }
 
-        if (phase === 'results' && state.results && resultsEl) {
+        if (phase === 'results' && state.results && (resultsEl || displayFtWinnerWrap)) {
             if (hallDock) {
                 hallDock.classList.remove('display-hall-scoreboard--flex-cards');
                 hallDock.classList.add('hidden');
                 hallDock.textContent = '';
             }
-            resultsEl.classList.remove('hidden');
             var r = state.results;
-            resultsEl.classList.toggle('display-results--flexible-round', r.variant === 'flexible-round');
+            if (r.variant === 'flexible-round') {
+                if (resultsEl) {
+                    resultsEl.classList.add('hidden');
+                    resultsEl.classList.remove('display-results--flexible-round');
+                }
+                showHallWinnerSlide(r);
+                clearThemeCoverBg();
+                applyGameBannerToDom(null);
+                return;
+            }
+            if (!resultsEl) {
+                showIdleScreen();
+                applyGameBannerToDom(null);
+                return;
+            }
+            resultsEl.classList.remove('hidden');
+            resultsEl.classList.remove('display-results--flexible-round');
             resultsEl.classList.toggle('display-results--flexible-turn', r.variant === 'flexible-turn');
             resultsTitle.textContent = r.title || 'Результаты';
 
@@ -1362,8 +1463,6 @@
             if (drmEl) drmEl.classList.add('hidden');
             var drcEl = document.getElementById('display-results-competitive');
             if (drcEl) drcEl.classList.add('hidden');
-            var dfrEl = document.getElementById('display-results-flexible-round');
-            if (dfrEl) dfrEl.classList.add('hidden');
             var dftEl = document.getElementById('display-results-flexible-turn');
             if (dftEl) dftEl.classList.add('hidden');
             resultsRound.classList.add('hidden');
@@ -1419,8 +1518,6 @@
                 renderMatchResults(r);
             } else if (r.variant === 'competitive') {
                 renderCompetitiveResults(r);
-            } else if (r.variant === 'flexible-round') {
-                renderFlexibleRoundResults(r);
             } else if (r.variant === 'flexible-turn') {
                 renderFlexibleTurnResults(r);
             } else {

@@ -74,53 +74,21 @@
         return sections;
     }
 
-    function scrapeFlexibleRoundSummary() {
-        var root = document.getElementById('flexible-round-summary');
-        if (!root) return { columnHeaders: [], rows: [], footnote: '' };
-        var grid = root.querySelector('.ft-summary-grid--by-players');
-        if (grid) {
-            var columnHeaders = [];
-            var head = grid.querySelector('.ft-summary-head');
-            if (head) {
-                head.querySelectorAll('.ft-summary-h-player').forEach(function (h) {
-                    columnHeaders.push(safeText(h));
-                });
-            }
-            var rows = [];
-            grid.querySelectorAll('.ft-summary-body .ft-summary-row').forEach(function (row) {
-                var teamEl = row.querySelector('.ft-summary-team');
-                var pcells = row.querySelectorAll('.ft-summary-pcell');
-                var rt = row.querySelector('.ft-summary-round-total');
-                rows.push({
-                    team: teamEl ? safeText(teamEl) : '',
-                    cells: Array.from(pcells).map(function (c) {
-                        return safeText(c);
-                    }),
-                    roundTotal: rt ? safeText(rt) : ''
-                });
-            });
-            var foot = root.querySelector('.ft-summary-footnote');
-            return {
-                columnHeaders: columnHeaders,
-                rows: rows,
-                footnote: foot ? safeText(foot) : ''
-            };
+    function scrapeFlexibleWinner() {
+        if (window.__aliasFlexibleRoundPodium && window.__aliasFlexibleRoundPodium.winners) {
+            return window.__aliasFlexibleRoundPodium;
         }
-        var rowsLegacy = [];
-        root.querySelectorAll('.ft-summary-body .ft-summary-row').forEach(function (row) {
-            var teamEl = row.querySelector('.ft-summary-team');
-            var nums = row.querySelectorAll('.ft-summary-num');
-            rowsLegacy.push({
-                team: teamEl ? safeText(teamEl) : '',
-                round: nums[0] ? safeText(nums[0]) : '',
-                total: nums[1] ? safeText(nums[1]) : ''
-            });
-        });
-        var footL = root.querySelector('.ft-summary-footnote');
+        if (typeof window.buildFlexibleRoundPodium === 'function') {
+            var scores = scrapeFlexibleMatchScores();
+            if (scores.length) return window.buildFlexibleRoundPodium(scores);
+        }
         return {
-            columnHeaders: [],
-            rows: rowsLegacy,
-            footnote: footL ? safeText(footL) : ''
+            winners: [],
+            winnerScore: 0,
+            tie: false,
+            second: null,
+            third: null,
+            teamCount: 0
         };
     }
 
@@ -356,20 +324,16 @@
             };
         }
         if (screenId === 'flexible-round-results') {
-            var fs = scrapeFlexibleRoundSummary();
-            if (fs.rows.length) {
-                return {
-                    variant: 'flexible-round',
-                    title: 'Итоги раунда',
-                    columnHeaders: fs.columnHeaders || [],
-                    rows: fs.rows,
-                    footnote: fs.footnote
-                };
-            }
+            var podium = scrapeFlexibleWinner();
             return {
-                variant: 'generic',
-                title: 'Итоги раунда',
-                body: safeText(document.getElementById('flexible-round-summary'))
+                variant: 'flexible-round',
+                title: podium.tie ? 'Ничья' : 'Победитель',
+                winners: podium.winners || [],
+                winnerScore: podium.winnerScore,
+                tie: !!podium.tie,
+                second: podium.second || null,
+                third: podium.third || null,
+                teamCount: podium.teamCount || (podium.winners ? podium.winners.length : 0)
             };
         }
         return null;
@@ -435,16 +399,22 @@
                     ftRoundDone = true;
                 }
             }
+            var matchScores = scrapeFlexibleMatchScores();
+            var matchPodium = null;
+            if (ftRoundDone && typeof window.buildFlexibleRoundPodium === 'function') {
+                matchPodium = window.buildFlexibleRoundPodium(matchScores);
+            }
             tournamentBoard = {
                 boardTitle: '',
                 hallMode: 'flexible-match',
-                matchScores: scrapeFlexibleMatchScores(),
+                matchScores: matchScores,
                 playerInfo: flexibleMatchPlayerBlock(),
                 matchInfo: safeText(document.getElementById('ft-match-info')),
                 flexibleNextTeam: ftTurnBoard && ftTurnBoard.team ? ftTurnBoard.team.name : '',
                 flexibleNextPlayer: ftTurnBoard ? ftTurnBoard.playerName : '',
                 flexibleNextTeamSlot: ftTurnBoard && typeof ftTurnBoard.slot === 'number' ? ftTurnBoard.slot : -1,
-                flexibleRoundComplete: ftRoundDone
+                flexibleRoundComplete: ftRoundDone,
+                podium: matchPodium
             };
         } else if (screenId === 'game-screen') {
             if (prepVisible) phase = 'prep';

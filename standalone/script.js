@@ -3704,6 +3704,7 @@ window.flexNotGuessedLastWord = flexNotGuessedLastWord;
 window.resetFlexibleTournamentPersisted = resetFlexibleTournamentPersisted;
 window.addFlexibleTeamQuick = addFlexibleTeamQuick;
 window.buildHallScoreboardForSync = buildHallScoreboardForSync;
+window.buildFlexibleRoundPodium = buildFlexibleRoundPodium;
 
 // -------------------------
 // Гибкий турнир (реализация)
@@ -4508,48 +4509,96 @@ function endFlexiblePlayerTurn() {
 
 function endFlexibleRoundWithConfirm() {
     const msg =
-        'Завершить раунд? Очки сыгранных ходов попадут в таблицу (по игрокам и в «Итого» команды). Несыгранные ходы этого раунда отменяются.';
+        'Завершить раунд? Очки сыгранных ходов сохранятся. Несыгранные ходы этого раунда отменяются.';
     if (!confirm(msg)) return;
     endFlexibleRound();
 }
 
-/** Суммы очков за раунд по паре (индекс команды в турнире, индекс игрока в составе). */
-function aggregateFlexibleRoundScoresByTeamPlayer(roundPlayerResults) {
-    const map = new Map();
-    (roundPlayerResults || []).forEach((r) => {
-        const ti = r.teamGlobalIndex;
-        const pi = r.playerIndex;
-        if (ti == null || pi == null) return;
-        const key = `${ti}:${pi}`;
-        const add = Math.round(Number(r.score)) || 0;
-        map.set(key, (map.get(key) || 0) + add);
+/** Места по очкам раунда: победители — максимальный счёт (ничья допускается), 2-е и 3-е — следующие различные суммы. */
+function buildFlexibleRoundPodium(rows) {
+    const list = (rows || []).map((r) => ({
+        name: r && (r.name != null ? r.name : r.team) != null ? String(r.name != null ? r.name : r.team) : '—',
+        score: Math.round(Number(r && (r.score != null ? r.score : r.roundTotal)) || 0)
+    }));
+    list.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, 'ru'));
+    const groups = [];
+    list.forEach((r) => {
+        const last = groups[groups.length - 1];
+        if (last && last.score === r.score) last.names.push(r.name);
+        else groups.push({ score: r.score, names: [r.name] });
     });
-    return map;
+    const first = groups[0] || { names: [], score: 0 };
+    return {
+        winners: first.names.slice(),
+        winnerScore: first.score,
+        tie: first.names.length > 1,
+        second: groups[1] ? { names: groups[1].names.slice(), score: groups[1].score } : null,
+        third: groups[2] ? { names: groups[2].names.slice(), score: groups[2].score } : null,
+        teamCount: list.length
+    };
 }
 
-function buildFlexibleRoundSummaryColTpl(maxP) {
-    if (maxP === 0) return 'minmax(9rem, 1.35fr) minmax(4rem, auto)';
-    return `minmax(9rem, 1.3fr) repeat(${maxP}, minmax(3.25rem, 1fr)) minmax(4rem, auto)`;
+function flexibleWinnerSizeClass(n) {
+    if (n <= 1) return 'ft-winner--solo';
+    if (n <= 4) return 'ft-winner--few';
+    if (n <= 12) return 'ft-winner--many';
+    return 'ft-winner--lots';
 }
 
-/** Подписи колонок: по j-му слоту состава — уникальные имена из ростеров команд раунда. */
-function getFlexibleRoundSummaryPlayerColumnHeaders(idxs, teams, maxP) {
-    const headers = [];
-    for (let j = 0; j < maxP; j++) {
-        const seen = new Set();
-        const names = [];
-        idxs.forEach((ti) => {
-            const t = teams[ti];
-            const raw = t && t.players && t.players[j] != null ? String(t.players[j]).trim() : '';
-            if (!raw) return;
-            const lk = raw.toLowerCase();
-            if (seen.has(lk)) return;
-            seen.add(lk);
-            names.push(raw);
-        });
-        headers.push(names.length ? names.join(' / ') : `Игрок ${j + 1}`);
+function renderFlexiblePlaceBlock(place, group) {
+    if (!group || !group.names || !group.names.length) return '';
+    const crowd = group.names.length >= 5 ? ' ft-winner-place--crowd' : '';
+    const names = group.names
+        .map((n) => `<span class="ft-winner-place-name">${escapeHtmlFlexible(n)}</span>`)
+        .join('');
+    return `<div class="ft-winner-place ft-winner-place--${place}${crowd}">
+        <span class="ft-winner-place-rank">${place}</span>
+        <div class="ft-winner-place-body">
+            <div class="ft-winner-place-names">${names}</div>
+            <div class="ft-winner-place-score">${Math.round(Number(group.score) || 0)}</div>
+        </div>
+    </div>`;
+}
+
+function renderFlexibleWinnerMarkup(podium) {
+    const n = (podium.winners || []).length;
+    const kicker = podium.tie ? 'Ничья' : 'Победитель';
+    const names = (podium.winners || [])
+        .map((name) => `<div class="ft-winner-name">${escapeHtmlFlexible(name)}</div>`)
+        .join('');
+    let places = '';
+    if (podium.second || podium.third) {
+        places = `<div class="ft-winner-podium">${renderFlexiblePlaceBlock(2, podium.second)}${renderFlexiblePlaceBlock(3, podium.third)}</div>`;
     }
-    return headers;
+    const scoreLbl = podium.tie ? 'очков в раунде у каждого' : 'очков в раунде';
+    return `<div class="ft-winner-confetti" aria-hidden="true"></div>
+        <div class="ft-winner ${flexibleWinnerSizeClass(n)}${podium.tie ? ' ft-winner--tie' : ''}" data-winner-count="${n}" data-team-count="${podium.teamCount || n}" data-tie="${podium.tie ? '1' : '0'}" data-score="${podium.winnerScore}">
+            <p class="ft-winner-kicker">${kicker}</p>
+            <div class="ft-winner-names">${names}</div>
+            <div class="ft-winner-score">${escapeHtmlFlexible(String(podium.winnerScore))}</div>
+            <p class="ft-winner-score-lbl">${scoreLbl}</p>
+            ${places}
+        </div>`;
+}
+
+function fillFtWinnerConfetti(el, count) {
+    if (!el) return;
+    el.textContent = '';
+    const colors = ['#fde047', '#86efac', '#f9a8d4', '#a5b4fc', '#ffffff', '#fdba74', '#67e8f9', '#fca5a5'];
+    const n = Math.max(8, Number(count) || 24);
+    for (let i = 0; i < n; i++) {
+        const s = document.createElement('i');
+        s.style.left = Math.random() * 100 + '%';
+        s.style.background = colors[i % colors.length];
+        s.style.animationDelay = (Math.random() * 2.2).toFixed(2) + 's';
+        s.style.animationDuration = (2.6 + Math.random() * 2.4).toFixed(2) + 's';
+        s.style.setProperty('--dx', (Math.random() * 36 - 18).toFixed(1) + 'vw');
+        s.style.setProperty('--rot', (480 + Math.random() * 480).toFixed(0) + 'deg');
+        s.style.width = 6 + Math.round(Math.random() * 8) + 'px';
+        s.style.height = 8 + Math.round(Math.random() * 12) + 'px';
+        if (i % 4 === 0) s.style.borderRadius = '50%';
+        el.appendChild(s);
+    }
 }
 
 function endFlexibleRound() {
@@ -4560,45 +4609,23 @@ function endFlexibleRound() {
     }
     const scores = flexibleTournamentState.roundScores || [];
     const teams = flexibleTournamentState.teams;
-
-    const maxP = idxs.reduce((m, ti) => {
-        const t = teams[ti];
-        const n = t && t.players ? t.players.length : 0;
-        return Math.max(m, n);
-    }, 0);
-    const columnHeaders = getFlexibleRoundSummaryPlayerColumnHeaders(idxs, teams, maxP);
-    const agg = aggregateFlexibleRoundScoresByTeamPlayer(flexibleTournamentState.roundPlayerResults);
-    const colTpl = buildFlexibleRoundSummaryColTpl(maxP);
-    const rowCount = idxs.length;
-
-    let rowsHtml = '';
-    idxs.forEach((ti, i) => {
-        const t = teams[ti];
-        const rsc = scores[i] != null ? Math.round(scores[i]) : 0;
-        const name = t ? t.name : '—';
-        let playerCells = '';
-        for (let j = 0; j < maxP; j++) {
-            const v = agg.get(`${ti}:${j}`);
-            const disp = v == null ? '—' : String(Math.round(v));
-            playerCells += `<div class="ft-summary-cell ft-summary-pcell ft-summary-num" role="cell">${escapeHtmlFlexible(disp)}</div>`;
-        }
-        rowsHtml += `<div class="ft-summary-row" role="row"><div class="ft-summary-cell ft-summary-team" role="rowheader" title="${escapeHtmlFlexible(String(name))}">${escapeHtmlFlexible(String(name))}</div>${playerCells}<div class="ft-summary-cell ft-summary-num ft-summary-round-total" role="cell">${rsc}</div></div>`;
-    });
-
-    const headHtml = `<div class="ft-summary-head ft-summary-row" role="row"><span class="ft-summary-h ft-summary-h-team" role="columnheader">Команда</span>${columnHeaders.map((h) => `<span class="ft-summary-h ft-summary-h-player" role="columnheader" title="${escapeHtmlFlexible(h)}">${escapeHtmlFlexible(h)}</span>`).join('')}<span class="ft-summary-h ft-summary-h-num" role="columnheader">Итого</span></div>`;
-
+    const rows = idxs.map((ti, i) => ({
+        name: teams[ti] ? teams[ti].name : '—',
+        score: scores[i] != null ? Math.round(scores[i]) : 0
+    }));
+    const podium = buildFlexibleRoundPodium(rows);
+    window.__aliasFlexibleRoundPodium = podium;
     const sumEl = document.getElementById('flexible-round-summary');
-    applyFlexibleCountDensity(document.getElementById('flexible-round-results'), rowCount);
+    const resultsScreen = document.getElementById('flexible-round-results');
+    if (resultsScreen) {
+        resultsScreen.classList.toggle('ft-winner-many', podium.winners.length >= 5);
+        resultsScreen.classList.toggle('ft-winner-lots', podium.winners.length >= 13);
+        resultsScreen.classList.remove('ft-density-dense', 'ft-density-lots');
+        delete resultsScreen.dataset.count;
+    }
     if (sumEl) {
-        sumEl.innerHTML = `
-            <div class="ft-summary-grid ft-summary-grid--by-players${rowCount >= 9 ? ' ft-density-dense' : ''}${rowCount >= 17 ? ' ft-density-lots' : ''}" role="table" aria-label="Итоги раунда" style="--ft-grid-cols: ${colTpl}; --ft-rows: ${rowCount}" data-rows="${rowCount}" data-player-cols="${maxP}" data-count="${rowCount}">
-                ${headHtml}
-                <div class="ft-summary-body" role="rowgroup">
-                    ${rowsHtml}
-                </div>
-            </div>
-            <p class="hint ft-summary-footnote">В колонках игроков — очки за раунд по каждому слоту состава. «Итого» — сумма команды за этот раунд.</p>
-        `;
+        sumEl.innerHTML = renderFlexibleWinnerMarkup(podium);
+        fillFtWinnerConfetti(sumEl.querySelector('.ft-winner-confetti'), 28);
     }
     clearFlexibleNextRoundPicks();
     showScreen('flexible-round-results');
