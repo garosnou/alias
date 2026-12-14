@@ -174,6 +174,17 @@
                 <button class="btn btn-secondary" onclick="endGame()" id="end-btn">Завершить</button>
             </div>
 
+            <div id="custom-pack-depleted-overlay" class="custom-pack-depleted-overlay hidden" aria-modal="true" role="dialog" aria-labelledby="custom-pack-depleted-title">
+                <div class="custom-pack-depleted-dialog">
+                    <button type="button" class="custom-pack-depleted-close" id="custom-pack-depleted-close" aria-label="Закрыть">&times;</button>
+                    <h3 id="custom-pack-depleted-title">Слова закончились</h3>
+                    <p class="custom-pack-depleted-lead">В пакете не осталось неиспользованных слов. Закройте окно, чтобы завершить ход, или загрузите новый файл в настройках.</p>
+                    <div class="custom-pack-depleted-actions">
+                        <button type="button" class="btn btn-secondary" id="custom-pack-depleted-endgame">Завершить игру</button>
+                    </div>
+                </div>
+            </div>
+
             <div id="competitive-scoreboard" class="competitive-scoreboard" style="display:none;">
                 <h3>Таблица игроков</h3>
                 <div class="competitive-actions">

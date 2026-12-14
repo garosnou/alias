@@ -119,10 +119,13 @@
 
             <div class="settings-group">
                 <label>Фоны экрана зала:</label>
-                <p class="hint">Положите картинки в папку <strong>bg</strong> рядом с файлами игры. Затем нажмите «Обновить фоны» и выделите все файлы в этой папке (Ctrl+A). Работает и при запуске с диска, без интернета.</p>
-                <button type="button" class="btn btn-secondary" id="hall-bg-refresh-btn">Обновить фоны</button>
+                <p class="hint">Положите картинки в папку <strong>bg</strong> рядом с файлами игры. Затем нажмите «Обновить фоны» и выделите все файлы в этой папке (Ctrl+A). Работает и при запуске с диска, без интернета. Удалить один фон — крестик на миниатюре. «Сбросить фоны» возвращает встроенные antic / anime / steampunk и выбор «Случайный». «Без фона» — обычный градиент зала, без картинки.</p>
+                <div class="hall-bg-actions">
+                    <button type="button" class="btn btn-secondary" id="hall-bg-refresh-btn">Обновить фоны</button>
+                    <button type="button" class="btn btn-secondary" id="hall-bg-reset-btn">Сбросить фоны</button>
+                </div>
                 <p class="hint hall-bg-status" id="hall-bg-status"></p>
-                <p class="hint">Заставка зала берёт случайный фон или один выбранный. Выбор сохраняется в этом браузере и сразу уходит на экран зала.</p>
+                <p class="hint">Заставка зала берёт случайный фон, один выбранный или остаётся без картинки. Выбор сохраняется в этом браузере и сразу уходит на экран зала.</p>
                 <div id="hall-bg-choice" class="hall-bg-choice" role="radiogroup" aria-label="Фон экрана зала"></div>
                 <input type="file" id="hall-bg-file-input" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif,.jpg,.jpeg,.png,.webp,.gif" multiple hidden>
             </div>
@@ -321,6 +324,7 @@
 
             <div id="custom-pack-depleted-overlay" class="custom-pack-depleted-overlay hidden" aria-modal="true" role="dialog" aria-labelledby="custom-pack-depleted-title">
                 <div class="custom-pack-depleted-dialog">
+                    <button type="button" class="custom-pack-depleted-close" id="custom-pack-depleted-close" aria-label="Закрыть">&times;</button>
                     <h3 id="custom-pack-depleted-title">Слова закончились</h3>
                     <p class="custom-pack-depleted-lead">Игра на паузе. Выберите один или несколько файлов <strong>.txt</strong> (по одному слову в строке) и нажмите «Загрузить и продолжить» — раунд продолжится с новым пакетом.</p>
                     <div class="custom-pack-depleted-row">
@@ -719,6 +723,7 @@
     </div>
 
     <script src="bg/manifest.js"></script>
+    <script src="media-store.js"></script>
     <script src="words.js"></script>
     <script src="script.js"></script>
     <script src="host-bridge.js"></script>

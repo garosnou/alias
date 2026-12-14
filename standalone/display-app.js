@@ -69,6 +69,7 @@
     var idleBgAppliedKey = '';
     var cachedGameBannerRev = 0;
     var cachedGameBannerSrc = '';
+    var cachedGameBannerName = '';
     var lastGameBannerPanel = null;
     var lastGameBannerSrcApplied = '';
     var cachedHallBannerHeightPx = 0;
@@ -77,13 +78,14 @@
         if (!el) return;
         var n = Number(count) || 0;
         el.dataset.count = String(n);
+        el.classList.toggle('ft-density-few', n > 0 && n <= 4);
         el.classList.toggle('ft-density-dense', n >= 9);
         el.classList.toggle('ft-density-lots', n >= 17);
     }
 
     function clearFtDensity(el) {
         if (!el) return;
-        el.classList.remove('ft-density-dense', 'ft-density-lots');
+        el.classList.remove('ft-density-few', 'ft-density-dense', 'ft-density-lots');
         delete el.dataset.count;
     }
 
@@ -123,6 +125,7 @@
 
     function normalizeIdleBgChoice(choice, list) {
         var name = String(choice || '').trim();
+        if (name === 'none') return 'none';
         if (!name || name === 'random') return 'random';
         var base = name.replace(/\\/g, '/').split('/').pop();
         if (!base || !list || list.indexOf(base) < 0) return 'random';
@@ -139,9 +142,26 @@
         return normalizeIdleBgChoice(choice, list);
     }
 
+    function hideIdleBgVisual() {
+        idleBgShownFile = '';
+        if (idleEl) idleEl.classList.remove('display-idle--has-bg');
+        if (idleBgEl) {
+            idleBgEl.style.backgroundImage = '';
+            idleBgEl.hidden = true;
+        }
+    }
+
     function applyIdleBgSelection(list, choice) {
         var wanted = normalizeIdleBgChoice(choice, list);
-        var key = wanted + '\n' + list.join('\n');
+        var key = wanted + '\n' + (list || []).join('\n');
+        if (wanted === 'none') {
+            idleBgEnabled = false;
+            hideIdleBgVisual();
+            idleBgAppliedKey = key;
+            return;
+        }
+        idleBgEnabled = true;
+        if (idleEl) idleEl.classList.add('display-idle--has-bg');
         if (wanted !== 'random') {
             if (idleBgShownFile === wanted) {
                 idleBgAppliedKey = key;
@@ -160,19 +180,12 @@
     function disableIdleBgMode() {
         idleBgPool = [];
         idleBgEnabled = false;
-        idleBgShownFile = '';
         idleBgAppliedKey = '';
-        if (idleEl) idleEl.classList.remove('display-idle--has-bg');
-        if (idleBgEl) {
-            idleBgEl.style.backgroundImage = '';
-            idleBgEl.hidden = true;
-        }
+        hideIdleBgVisual();
     }
 
     function enableIdleBgMode(list, choice) {
         idleBgPool = list.slice();
-        idleBgEnabled = true;
-        if (idleEl) idleEl.classList.add('display-idle--has-bg');
         applyIdleBgSelection(idleBgPool, choice);
     }
 
@@ -227,12 +240,16 @@
             seen[base] = true;
             out.push(base);
         }
-        if (state && state.idleBgFiles) {
+        if (state && Array.isArray(state.idleBgFiles)) {
             state.idleBgFiles.forEach(add);
+            return out;
         }
         try {
             var raw = localStorage.getItem(HALL_BG_STORAGE_KEY);
-            if (raw) JSON.parse(raw).forEach(add);
+            if (raw) {
+                JSON.parse(raw).forEach(add);
+                return out;
+            }
         } catch (e) {}
         normalizeBgManifest(window.ALIAS_BG_MANIFEST).forEach(add);
         return out;
@@ -256,6 +273,9 @@
     }
 
     function fetchBgImageList(state) {
+        if (state && Array.isArray(state.idleBgFiles)) {
+            return Promise.resolve(collectBgImageList(state));
+        }
         var local = collectBgImageList(state);
         if (local.length) {
             return Promise.resolve(local);
@@ -284,19 +304,31 @@
     }
 
     function verifyBgImageList(list) {
-        return new Promise(function (resolve) {
-            if (!list || !list.length) {
-                resolve([]);
-                return;
-            }
-            var probe = new Image();
-            probe.onload = function () {
-                resolve(list);
-            };
-            probe.onerror = function () {
-                resolve([]);
-            };
-            probe.src = idleBgAssetUrl(list[0]);
+        if (!list || !list.length) return Promise.resolve([]);
+        return Promise.all(
+            list.map(function (name) {
+                return new Promise(function (resolve) {
+                    var probe = new Image();
+                    var done = false;
+                    function finish(ok) {
+                        if (done) return;
+                        done = true;
+                        resolve(ok ? name : '');
+                    }
+                    probe.onload = function () {
+                        finish(true);
+                    };
+                    probe.onerror = function () {
+                        finish(false);
+                    };
+                    setTimeout(function () {
+                        finish(false);
+                    }, 2500);
+                    probe.src = idleBgAssetUrl(name);
+                });
+            })
+        ).then(function (names) {
+            return names.filter(Boolean);
         });
     }
 
@@ -309,11 +341,17 @@
             })
             .then(function (list) {
                 if (seq !== idleBgLoadSeq) return;
+                var wanted = readIdleBgChoice(source, list);
+                if (wanted === 'none') {
+                    idleBgPool = list.slice();
+                    applyIdleBgSelection(list, 'none');
+                    return;
+                }
                 if (!list.length) {
                     disableIdleBgMode();
                     return;
                 }
-                enableIdleBgMode(list, readIdleBgChoice(source, list));
+                enableIdleBgMode(list, wanted);
             })
             .catch(function () {
                 if (seq !== idleBgLoadSeq) return;
@@ -330,15 +368,111 @@
         loadIdleBackgrounds(null, lastIdleBgState);
     }
 
+    var bannerStoreLoadRev = -1;
+
+    function persistBannerToStore() {
+        var store = window.AliasMediaStore;
+        if (!store) return;
+        if (cachedGameBannerSrc) {
+            Promise.resolve(
+                store.setBanner({
+                    rev: cachedGameBannerRev,
+                    src: cachedGameBannerSrc,
+                    name: cachedGameBannerName || ''
+                })
+            ).catch(function () {});
+            return;
+        }
+        if (!cachedGameBannerRev || !store.clearBanner) return;
+        Promise.resolve(store.clearBanner()).catch(function () {});
+    }
+
+    function applyCachedBannerIfVisible() {
+        if (lastGameBannerPanel === 'game' || lastGameBannerPanel === 'pause') {
+            lastGameBannerSrcApplied = '';
+            applyGameBannerToDom(lastGameBannerPanel);
+        }
+    }
+
+    function loadBannerFromStoreOrRequest(rev) {
+        if (!rev) {
+            cachedGameBannerSrc = '';
+            persistBannerToStore();
+            applyCachedBannerIfVisible();
+            return;
+        }
+        if (cachedGameBannerSrc && cachedGameBannerRev === rev) return;
+        if (bannerStoreLoadRev === rev) {
+            requestFullSync();
+            return;
+        }
+        bannerStoreLoadRev = rev;
+        var store = window.AliasMediaStore;
+        if (!store || typeof store.getBanner !== 'function') {
+            requestFullSync();
+            return;
+        }
+        store
+            .getBanner()
+            .then(function (payload) {
+                if (payload && payload.src && (payload.rev || 0) === rev) {
+                    cachedGameBannerSrc = payload.src;
+                    cachedGameBannerRev = payload.rev || rev;
+                    applyCachedBannerIfVisible();
+                    return;
+                }
+                requestFullSync();
+            })
+            .catch(function () {
+                requestFullSync();
+            });
+    }
+
+    function applyBannerPayload(d) {
+        if (!d) return;
+        if (
+            !d.src &&
+            cachedGameBannerSrc &&
+            d.rev &&
+            d.rev === cachedGameBannerRev
+        ) {
+            return;
+        }
+        if (!d.src && !cachedGameBannerSrc && d.rev) {
+            cachedGameBannerRev = d.rev || 0;
+            loadBannerFromStoreOrRequest(d.rev);
+            return;
+        }
+        cachedGameBannerRev = d.rev || 0;
+        cachedGameBannerSrc = d.src || '';
+        if (d.name) cachedGameBannerName = d.name;
+        persistBannerToStore();
+        applyCachedBannerIfVisible();
+    }
+
     function syncGameBannerFromState(state) {
         if (!state) return;
         if (state.gameBannerSrc !== undefined) {
+            if (
+                !state.gameBannerSrc &&
+                cachedGameBannerSrc &&
+                state.gameBannerRev &&
+                state.gameBannerRev === cachedGameBannerRev
+            ) {
+                return;
+            }
             cachedGameBannerSrc = state.gameBannerSrc || '';
             cachedGameBannerRev = state.gameBannerRev || 0;
-        } else if (state.gameBannerRev !== undefined && state.gameBannerRev !== cachedGameBannerRev) {
-            cachedGameBannerSrc = '';
-            cachedGameBannerRev = state.gameBannerRev || 0;
+            if (state.gameBannerName) cachedGameBannerName = state.gameBannerName;
+            persistBannerToStore();
+            return;
         }
+        if (state.gameBannerRev === undefined) return;
+        if (state.gameBannerRev === cachedGameBannerRev && (cachedGameBannerSrc || !state.gameBannerRev)) {
+            return;
+        }
+        cachedGameBannerRev = state.gameBannerRev || 0;
+        loadBannerFromStoreOrRequest(cachedGameBannerRev);
     }
 
     function updateHallBannerHeight() {
@@ -695,6 +829,23 @@
         });
     }
 
+    function coerceFlexibleSkipCount(value) {
+        var n = Math.round(Number(value));
+        return Number.isFinite(n) && n > 0 ? n : 0;
+    }
+
+    function formatFlexiblePointsSkipped(score, skipped) {
+        return Math.round(Number(score) || 0) + ' / ' + coerceFlexibleSkipCount(skipped);
+    }
+
+    function appendPointsSkippedLabel(parent, extraClass) {
+        var lbl = document.createElement('span');
+        lbl.className = extraClass || 'display-ft-stat-lbl';
+        lbl.textContent = 'очки / пропущено';
+        parent.appendChild(lbl);
+        return lbl;
+    }
+
     function coerceFlexiblePlace(group) {
         if (!group) return null;
         var names = group.names;
@@ -702,8 +853,19 @@
         if (!Array.isArray(names) || !names.length) return null;
         return {
             names: names.map(String),
-            score: Math.round(Number(group.score) || 0)
+            score: Math.round(Number(group.score) || 0),
+            skipped: coerceFlexibleSkipCount(group.skipped != null ? group.skipped : group.skips)
         };
+    }
+
+    function compareFlexibleRoundStanding(a, b) {
+        if (b.score !== a.score) return b.score - a.score;
+        if (a.skipped !== b.skipped) return a.skipped - b.skipped;
+        return a.name.localeCompare(b.name, 'ru');
+    }
+
+    function sameFlexibleRoundPlace(a, b) {
+        return a.score === b.score && a.skipped === b.skipped;
     }
 
     function buildPodiumFromScoreRows(rows) {
@@ -718,39 +880,57 @@
                     : r && r.roundTotal != null
                       ? r.roundTotal
                       : 0;
-            return { name: name, score: Math.round(Number(raw) || 0) };
+            return {
+                name: name,
+                score: Math.round(Number(raw) || 0),
+                skipped: coerceFlexibleSkipCount(r && (r.skipped != null ? r.skipped : r.skips))
+            };
         });
-        list.sort(function (a, b) {
-            if (b.score !== a.score) return b.score - a.score;
-            return a.name.localeCompare(b.name, 'ru');
-        });
+        list.sort(compareFlexibleRoundStanding);
         var groups = [];
         list.forEach(function (r) {
             var last = groups[groups.length - 1];
-            if (last && last.score === r.score) last.names.push(r.name);
-            else groups.push({ score: r.score, names: [r.name] });
+            if (last && sameFlexibleRoundPlace(last, r)) last.names.push(r.name);
+            else groups.push({ score: r.score, skipped: r.skipped, names: [r.name] });
         });
-        var first = groups[0] || { names: [], score: 0 };
+        var first = groups[0] || { names: [], score: 0, skipped: 0 };
         return {
             winners: first.names.slice(),
             winnerScore: first.score,
+            winnerSkipped: first.skipped,
             tie: first.names.length > 1,
-            second: groups[1] ? { names: groups[1].names.slice(), score: groups[1].score } : null,
-            third: groups[2] ? { names: groups[2].names.slice(), score: groups[2].score } : null,
-            teamCount: list.length
+            second: groups[1]
+                ? { names: groups[1].names.slice(), score: groups[1].score, skipped: groups[1].skipped }
+                : null,
+            third: groups[2]
+                ? { names: groups[2].names.slice(), score: groups[2].score, skipped: groups[2].skipped }
+                : null,
+            teamCount: list.length,
+            standings: list
         };
     }
 
     function normalizeFlexiblePodium(src) {
         if (!src) return null;
         if (Array.isArray(src.winners) && src.winners.length) {
+            var standings = Array.isArray(src.standings)
+                ? src.standings.map(function (r) {
+                      return {
+                          name: r && r.name != null ? String(r.name) : '—',
+                          score: Math.round(Number(r && r.score) || 0),
+                          skipped: coerceFlexibleSkipCount(r && r.skipped)
+                      };
+                  })
+                : [];
             return {
                 winners: src.winners.map(String),
                 winnerScore: Math.round(Number(src.winnerScore) || 0),
+                winnerSkipped: coerceFlexibleSkipCount(src.winnerSkipped),
                 tie: src.tie === true || src.winners.length > 1,
                 second: coerceFlexiblePlace(src.second),
                 third: coerceFlexiblePlace(src.third),
-                teamCount: src.teamCount || src.winners.length
+                teamCount: src.teamCount || src.winners.length,
+                standings: standings
             };
         }
         if (src.podium) return normalizeFlexiblePodium(src.podium);
@@ -832,9 +1012,13 @@
         });
         var sc = document.createElement('div');
         sc.className = 'display-ft-place-score';
-        sc.textContent = String(Math.round(Number(group.score) || 0));
+        sc.textContent = formatFlexiblePointsSkipped(group.score, group.skipped);
+        var sl = document.createElement('div');
+        sl.className = 'display-ft-place-stat-lbl';
+        sl.textContent = 'очки / пропущено';
         body.appendChild(names);
         body.appendChild(sc);
+        body.appendChild(sl);
         card.appendChild(rank);
         card.appendChild(body);
         parent.appendChild(card);
@@ -876,12 +1060,12 @@
 
         var score = document.createElement('div');
         score.className = 'display-ft-winner-score';
-        score.textContent = String(podium.winnerScore);
+        score.textContent = formatFlexiblePointsSkipped(podium.winnerScore, podium.winnerSkipped);
         root.appendChild(score);
 
         var lbl = document.createElement('p');
         lbl.className = 'display-ft-winner-score-lbl';
-        lbl.textContent = podium.tie ? 'очков в раунде у каждого' : 'очков в раунде';
+        lbl.textContent = podium.tie ? 'очков / пропусков у каждого' : 'очки / пропущено';
         root.appendChild(lbl);
 
         if (podium.second || podium.third) {
@@ -892,13 +1076,46 @@
             root.appendChild(podiumEl);
         }
 
+        var standingRows = podium.standings && podium.standings.length
+            ? podium.standings
+            : null;
+        if (standingRows && standingRows.length) {
+            var standWrap = document.createElement('div');
+            standWrap.className = 'display-ft-round-standings';
+            applyFtDensity(standWrap, standingRows.length);
+            var standLbl = document.createElement('p');
+            standLbl.className = 'display-ft-round-standings-lbl';
+            standLbl.textContent = 'Счёт раунда';
+            var standGrid = document.createElement('div');
+            standGrid.className = 'display-ft-round-standings-grid';
+            applyFtDensity(standGrid, standingRows.length);
+            standingRows.forEach(function (row) {
+                var card = document.createElement('div');
+                card.className = 'display-ft-score-pill';
+                var nm = document.createElement('span');
+                nm.className = 'display-ft-score-name';
+                nm.textContent = row.name || '';
+                var scn = document.createElement('strong');
+                scn.className = 'display-ft-score-num';
+                scn.textContent = formatFlexiblePointsSkipped(row.score, row.skipped);
+                card.appendChild(nm);
+                card.appendChild(scn);
+                appendPointsSkippedLabel(card, 'display-ft-stat-lbl');
+                standGrid.appendChild(card);
+            });
+            standWrap.appendChild(standLbl);
+            standWrap.appendChild(standGrid);
+            root.appendChild(standWrap);
+        }
+
         displayFtWinnerInner.appendChild(root);
     }
 
     function renderTournamentHall(twBoard) {
         var kickerEl = displayTournamentWait ? displayTournamentWait.querySelector('.display-tournament-kicker') : null;
         if (kickerEl) {
-            var hideKicker = twBoard.hallMode === 'flexible-match';
+            var hideKicker =
+                twBoard.hallMode === 'flexible-match' || twBoard.hallMode === 'flexible-call';
             kickerEl.classList.toggle('hidden', hideKicker);
             if (!hideKicker) kickerEl.textContent = twBoard.boardTitle || 'Турнир';
         }
@@ -972,9 +1189,10 @@
                         nm.textContent = row.name || '';
                         var sc = document.createElement('strong');
                         sc.className = 'display-ft-score-num';
-                        sc.textContent = row.score != null ? String(row.score) : '0';
+                        sc.textContent = formatFlexiblePointsSkipped(row.score, row.skipped);
                         pill.appendChild(nm);
                         pill.appendChild(sc);
+                        appendPointsSkippedLabel(pill, 'display-ft-stat-lbl');
                         scoresEl.appendChild(pill);
                     });
                 }
@@ -1014,6 +1232,15 @@
 
     function setViews(state) {
         lastIdleBgState = state || null;
+        if (state && state.idleBgChoice) {
+            try {
+                localStorage.setItem(HALL_BG_CHOICE_KEY, String(state.idleBgChoice));
+            } catch (e) {}
+            if (String(state.idleBgChoice) === 'none') {
+                idleBgEnabled = false;
+                hideIdleBgVisual();
+            }
+        }
         syncGameBannerFromState(state);
         var phase = state.phase || 'idle';
         var screenId = state.screenId || '';
@@ -1397,9 +1624,10 @@
                             nm.textContent = row.name || '';
                             var sc = document.createElement('strong');
                             sc.className = 'display-hall-ft-card-score';
-                            sc.textContent = row.score != null ? String(row.score) : '0';
+                            sc.textContent = formatFlexiblePointsSkipped(row.score, row.skipped);
                             pill.appendChild(nm);
                             pill.appendChild(sc);
+                            appendPointsSkippedLabel(pill, 'display-hall-ft-card-stat-lbl');
                         } else {
                             pill = document.createElement('span');
                             pill.className = 'display-hall-pill';
@@ -1546,6 +1774,10 @@
     var lastSession = 0;
 
     function applyIncoming(d) {
+        if (d && d.type === 'BANNER') {
+            applyBannerPayload(d);
+            return;
+        }
         if (!d || d.type !== 'STATE' || !d.state) return;
         if (typeof d._session === 'number') {
             if (lastSession && d._session < lastSession) return;
@@ -1590,9 +1822,9 @@
     });
 
     window.addEventListener('message', function (ev) {
-        if (!ev.data || ev.data.type !== 'STATE') return;
-        if (window.opener && ev.source !== window.opener) return;
-        applyIncoming(ev.data);
+        if (!ev.data) return;
+        if (window.opener && ev.source && ev.source !== window.opener) return;
+        if (ev.data.type === 'BANNER' || ev.data.type === 'STATE') applyIncoming(ev.data);
     });
 
     setInterval(function () {
@@ -1614,6 +1846,17 @@
     setTimeout(requestFullSync, 300);
 
     loadIdleBackgrounds();
+    if (window.AliasMediaStore && typeof window.AliasMediaStore.getBanner === 'function') {
+        window.AliasMediaStore.getBanner()
+            .then(function (payload) {
+                if (!payload || !payload.src) return;
+                if (cachedGameBannerSrc) return;
+                cachedGameBannerSrc = payload.src;
+                cachedGameBannerRev = payload.rev || 0;
+                applyCachedBannerIfVisible();
+            })
+            .catch(function () {});
+    }
 
     window.addEventListener('beforeunload', function () {
         if (bc) try { bc.close(); } catch (e) {}

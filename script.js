@@ -4,6 +4,7 @@
 let gameState = {
     isPlaying: false,
     isPaused: false,
+    awaitingCustomWordPack: false,
     currentWordIndex: 0,
     correctAnswers: 0,
     skippedWords: 0,
@@ -68,8 +69,54 @@ document.addEventListener('DOMContentLoaded', function() {
     updateWordSourceUI();
     setupKeyboardControls();
     setupCustomPackControls();
+    setupCustomPackDepletedOverlay();
     updateMainInfoBanner();
 });
+
+function openCustomWordPackDepletedOverlay() {
+    const el = document.getElementById('custom-pack-depleted-overlay');
+    if (el) el.classList.remove('hidden');
+}
+
+function closeCustomWordPackDepletedOverlay() {
+    const el = document.getElementById('custom-pack-depleted-overlay');
+    if (el) el.classList.add('hidden');
+}
+
+function isCustomPackDepletedOverlayOpen() {
+    const el = document.getElementById('custom-pack-depleted-overlay');
+    return !!(el && !el.classList.contains('hidden'));
+}
+
+function dismissCustomWordPackDepleted() {
+    if (!isCustomPackDepletedOverlayOpen() && !(gameState && gameState.awaitingCustomWordPack)) return;
+    endGame();
+}
+
+function pauseForCustomWordPack() {
+    gameState.isPaused = true;
+    gameState.awaitingCustomWordPack = true;
+    const prep = document.getElementById('competitive-prep');
+    if (prep) prep.style.display = 'none';
+    openCustomWordPackDepletedOverlay();
+    if (typeof showCurrentWord === 'function') showCurrentWord();
+    if (typeof updateGameUI === 'function') updateGameUI();
+}
+
+function setupCustomPackDepletedOverlay() {
+    const overlay = document.getElementById('custom-pack-depleted-overlay');
+    const dialog = overlay && overlay.querySelector('.custom-pack-depleted-dialog');
+    const closeBtn = document.getElementById('custom-pack-depleted-close');
+    const endBtn = document.getElementById('custom-pack-depleted-endgame');
+    if (closeBtn) closeBtn.addEventListener('click', dismissCustomWordPackDepleted);
+    if (endBtn) endBtn.addEventListener('click', dismissCustomWordPackDepleted);
+    if (overlay) {
+        overlay.addEventListener('click', (ev) => {
+            if (ev.target === overlay) dismissCustomWordPackDepleted();
+        });
+    }
+    if (dialog) dialog.addEventListener('click', (ev) => ev.stopPropagation());
+}
 
 // Настройка UI и событий для пользовательских паков
 function setupCustomPackControls() {
@@ -354,6 +401,14 @@ function startGame() {
 
     const WORDS_BATCH_SIZE = 50;
     const words = getWordsForCurrentSource(category, WORDS_BATCH_SIZE);
+    if (!words.length) {
+        showNotification(
+            settings.wordSource === 'custom'
+                ? 'Слова в пользовательском пакете закончились. Очистите пакет или загрузите новый.'
+                : 'Нет слов для игры'
+        );
+        return;
+    }
 
     gameState = {
         isPlaying: true,
@@ -391,13 +446,12 @@ function startGame() {
 function getWordsForCurrentSource(category, count) {
     if (settings.wordSource === 'custom' && CUSTOM_WORDS) {
         const words = CUSTOM_WORDS;
-        if (!words.length) return Array(count).fill('СЛОВО');
+        if (!words.length) return [];
         
         // Берем только неиспользованные слова
         const remaining = words.filter(w => !CUSTOM_WORDS_USED.has(w));
         if (remaining.length === 0) {
-            showNotification('Слова в пользовательском пакете закончились. Очистите пакет или загрузите новый.');
-            return Array(Math.min(count, words.length)).fill('СЛОВО');
+            return [];
         }
         const shuffled = [...remaining].sort(() => 0.5 - Math.random());
         const taken = shuffled.slice(0, Math.min(count, remaining.length));
@@ -504,7 +558,14 @@ function nextWord() {
     if (gameState.currentWordIndex >= gameState.words.length) {
         const WORDS_BATCH_SIZE = 50;
         const more = getWordsForCurrentSource(gameState.category, WORDS_BATCH_SIZE) || [];
-        if (!more.length) { endGame(); return; }
+        if (!more.length) {
+            if (settings.wordSource === 'custom' && CUSTOM_WORDS) {
+                pauseForCustomWordPack();
+                return;
+            }
+            endGame();
+            return;
+        }
         gameState.words.push(...more);
     }
     showCurrentWord();
@@ -519,6 +580,10 @@ function calculateWordScore() {
 // Пауза/возобновление/завершение
 function pauseGame() {
     if (!gameState.isPlaying) return;
+    if (gameState.awaitingCustomWordPack) {
+        showNotification('Сначала загрузите новый пакет слов или завершите ход');
+        return;
+    }
     gameState.isPaused = true;
     document.getElementById('pause-time').textContent = gameState.timeRemaining + ' сек';
     document.getElementById('pause-score').textContent = gameState.score;
@@ -526,9 +591,18 @@ function pauseGame() {
     showScreen('pause-screen');
 }
 
-function resumeGame() { gameState.isPaused = false; showScreen('game-screen'); }
+function resumeGame() {
+    if (gameState.awaitingCustomWordPack) {
+        showNotification('Сначала загрузите новый пакет слов или завершите ход');
+        return;
+    }
+    gameState.isPaused = false;
+    showScreen('game-screen');
+}
 
 function endGame() {
+    closeCustomWordPackDepletedOverlay();
+    if (gameState) gameState.awaitingCustomWordPack = false;
     // Сбрасываем состояние игры независимо от текущего состояния
     gameState.isPlaying = false;
     gameState.isPaused = false; // Убираем паузу если она была
@@ -1336,6 +1410,13 @@ function updateGameUI() { document.getElementById('current-score').textContent =
 // Управление с клавиатуры
 function setupKeyboardControls() {
     document.addEventListener('keydown', function(event) {
+        if (isCustomPackDepletedOverlayOpen()) {
+            if (event.key === 'Escape' || event.code === 'Escape') {
+                event.preventDefault();
+                dismissCustomWordPackDepleted();
+            }
+            return;
+        }
         if (!gameState.isPlaying) return;
         switch(event.code) {
             case 'ArrowRight':
@@ -1429,9 +1510,19 @@ function markWordAsUsedImmediate(word) {
 function showNotification(message) {
     const notification = document.createElement('div');
     notification.className = 'notification';
-    notification.textContent = message;
+    const text = document.createElement('span');
+    text.className = 'notification-text';
+    text.textContent = message;
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'notification-close';
+    close.setAttribute('aria-label', 'Закрыть');
+    close.textContent = '×';
+    close.addEventListener('click', () => notification.remove());
+    notification.appendChild(text);
+    notification.appendChild(close);
     document.body.appendChild(notification);
-    setTimeout(() => { notification.remove(); }, 3000);
+    setTimeout(() => { if (notification.parentNode) notification.remove(); }, 5000);
 }
 
 // Парсинг файла со словами
