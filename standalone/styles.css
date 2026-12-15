@@ -1285,6 +1285,46 @@ h2 {
     border: 1px solid rgba(255,255,255,0.2);
 }
 
+#flexible-tournament-setup .team-item:not(.team-item--editing) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.55rem 0.65rem;
+}
+
+#flexible-tournament-setup .ft-team-order {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2rem;
+    flex-shrink: 0;
+}
+
+#flexible-tournament-setup .ft-order-btn {
+    min-width: 2rem;
+    padding: 0.15rem 0.35rem;
+    line-height: 1.1;
+    font-size: 0.95rem;
+}
+
+#flexible-tournament-setup .ft-drag-handle {
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 0.75rem;
+    letter-spacing: -0.08em;
+    cursor: grab;
+    user-select: none;
+    line-height: 1;
+}
+
+#flexible-tournament-setup .team-item--dragging {
+    opacity: 0.55;
+}
+
+#flexible-tournament-setup .team-item--drag-over {
+    border-color: rgba(96, 165, 250, 0.7);
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25);
+}
+
 .team-info h4 {
     color: white;
     margin-bottom: 0.5rem;
@@ -1328,16 +1368,20 @@ h2 {
 
 #flexible-teams-list.ft-density-dense .team-item:not(.team-item--editing) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.28rem 0.45rem;
 }
 
 #flexible-teams-list.ft-density-lots .team-item:not(.team-item--editing) {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.18rem;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 0.18rem 0.35rem;
+}
+
+#flexible-teams-list.ft-density-lots .team-item:not(.team-item--editing) .team-item-actions-inline {
+    grid-column: 1 / -1;
 }
 
 #flexible-teams-list.ft-density-dense .team-item--editing,
@@ -1390,9 +1434,13 @@ h2 {
 
     #flexible-teams-list.ft-density-lots .team-item:not(.team-item--editing) {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-columns: auto minmax(0, 1fr) auto;
         align-items: center;
         gap: 0.28rem 0.45rem;
+    }
+
+    #flexible-teams-list.ft-density-lots .team-item:not(.team-item--editing) .team-item-actions-inline {
+        grid-column: auto;
     }
 
     #flexible-teams-list.ft-density-lots .team-info p {

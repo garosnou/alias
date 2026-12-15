@@ -31,8 +31,13 @@ let gameState = {
 let settings = {
     gameTime: 60,
     category: 'general',
-    wordSource: 'builtin' // builtin | custom | themes
+    wordSource: 'builtin', // builtin | custom | themes
+    /** Звук гонга при обнулении таймера раунда (зал + запасной на ведущем) */
+    gongSound: true
 };
+
+/** Счётчик сигналов гонга для синхронизации host ↔ display */
+let aliasGongSeq = 0;
 
 // Хранилище пользовательских слов (в памяти)
 let CUSTOM_WORDS = null;
@@ -1292,8 +1297,11 @@ function loadCustomWordsFromStorage() {
 function loadSettings() {
     const savedSettings = localStorage.getItem('alias-settings');
     if (savedSettings) {
-        settings = { ...settings, ...JSON.parse(savedSettings) };
+        try {
+            settings = { ...settings, ...JSON.parse(savedSettings) };
+        } catch (_) {}
     }
+    if (settings.gongSound == null) settings.gongSound = true;
     updateSettingsUI();
     updateMainInfoBanner();
 }
@@ -1318,15 +1326,21 @@ function saveSettings() {
         settings.category = 'theme';
     }
 
+    const gongEl = document.getElementById('setting-gong-sound');
+    settings.gongSound = gongEl ? !!gongEl.checked : settings.gongSound !== false;
+
     localStorage.setItem('alias-settings', JSON.stringify(settings));
     showNotification('Настройки сохранены!');
     showMainMenu();
     updateMainInfoBanner();
+    if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
 }
 
 // Обновление UI настроек
 function updateSettingsUI() {
     document.getElementById('game-time').value = settings.gameTime;
+    const gongEl = document.getElementById('setting-gong-sound');
+    if (gongEl) gongEl.checked = settings.gongSound !== false;
     
     // Восстанавливаем категорию только для встроенных слов
     if (settings.wordSource === 'builtin' && settings.category !== 'custom') {
@@ -2414,6 +2428,21 @@ function getWordsForCurrentSource(category, count) {
     return window.getWordsForGame(category, count);
 }
 
+function isGongSoundEnabled() {
+    return !settings || settings.gongSound !== false;
+}
+
+/** Сигнал гонга при обнулении таймера: зал играет первым, ведущий — запасной. */
+function triggerRoundGong() {
+    if (!isGongSoundEnabled()) return;
+    aliasGongSeq = (aliasGongSeq || 0) + 1;
+    if (typeof window.__aliasStandaloneNotifyGong === 'function') {
+        window.__aliasStandaloneNotifyGong(aliasGongSeq);
+    } else if (typeof window.__aliasStandaloneHostPush === 'function') {
+        window.__aliasStandaloneHostPush(null);
+    }
+}
+
 // Запуск таймера
 function startTimer() {
     if (gameState.timerInterval) {
@@ -2425,6 +2454,7 @@ function startTimer() {
             gameState.timeRemaining--;
             updateTimer();
             if (gameState.timeRemaining <= 0) {
+                triggerRoundGong();
                 if (isFlexibleActiveRound()) {
                     onFlexibleTimeExpired();
                 } else {
@@ -4078,6 +4108,11 @@ window.buildFlexibleRoundPodium = buildFlexibleRoundPodium;
 window.getFlexibleTournamentState = function () {
     return flexibleTournamentState;
 };
+window.isGongSoundEnabled = isGongSoundEnabled;
+window.getAliasGongSeq = function () {
+    return aliasGongSeq || 0;
+};
+window.moveFlexibleTeam = moveFlexibleTeam;
 
 // -------------------------
 // Гибкий турнир (реализация)
@@ -4233,11 +4268,85 @@ function removeFlexibleTeam(index) {
         else if (flexibleEditingTeamIndex > index) flexibleEditingTeamIndex--;
     }
     flexibleTournamentState.teams.splice(index, 1);
+    const remapRemoved = (i) => (i > index ? i - 1 : i);
     flexibleTournamentState.nextRoundTeamIndices = (flexibleTournamentState.nextRoundTeamIndices || [])
         .filter((i) => i !== index)
-        .map((i) => (i > index ? i - 1 : i));
+        .map(remapRemoved);
+    if (Array.isArray(flexibleTournamentState.pendingRoundTeamIndices)) {
+        flexibleTournamentState.pendingRoundTeamIndices = flexibleTournamentState.pendingRoundTeamIndices
+            .filter((i) => i !== index)
+            .map(remapRemoved);
+    }
+    if (Array.isArray(flexibleTournamentState.roundTeamIndices)) {
+        flexibleTournamentState.roundTeamIndices = flexibleTournamentState.roundTeamIndices
+            .filter((i) => i !== index)
+            .map(remapRemoved);
+    }
+    if (Array.isArray(flexibleTournamentState.roundPlayerResults)) {
+        flexibleTournamentState.roundPlayerResults.forEach((r) => {
+            if (!r || r.teamGlobalIndex == null) return;
+            if (r.teamGlobalIndex === index) r.teamGlobalIndex = -1;
+            else if (r.teamGlobalIndex > index) r.teamGlobalIndex -= 1;
+        });
+    }
     renderFlexibleTeamsList();
     writeFlexibleTournamentToStorage();
+}
+
+/** После перемещения элемента массива с from → to: новый индекс для старого i */
+function remapIndexAfterMove(i, from, to) {
+    const n = Number(i);
+    if (Number.isNaN(n)) return i;
+    if (n === from) return to;
+    if (from < to) {
+        if (n > from && n <= to) return n - 1;
+    } else if (from > to) {
+        if (n >= to && n < from) return n + 1;
+    }
+    return n;
+}
+
+function remapFlexibleIndexArraysAfterTeamMove(from, to) {
+    const mapList = (list) => {
+        if (!Array.isArray(list)) return list;
+        return list.map((i) => remapIndexAfterMove(i, from, to));
+    };
+    flexibleTournamentState.nextRoundTeamIndices = mapList(flexibleTournamentState.nextRoundTeamIndices) || [];
+    if (Array.isArray(flexibleTournamentState.pendingRoundTeamIndices)) {
+        flexibleTournamentState.pendingRoundTeamIndices = mapList(flexibleTournamentState.pendingRoundTeamIndices);
+    }
+    if (Array.isArray(flexibleTournamentState.roundTeamIndices)) {
+        flexibleTournamentState.roundTeamIndices = mapList(flexibleTournamentState.roundTeamIndices);
+    }
+    if (Array.isArray(flexibleTournamentState.roundPlayerResults)) {
+        flexibleTournamentState.roundPlayerResults.forEach((r) => {
+            if (!r || r.teamGlobalIndex == null) return;
+            r.teamGlobalIndex = remapIndexAfterMove(r.teamGlobalIndex, from, to);
+        });
+    }
+    if (flexibleEditingTeamIndex != null) {
+        flexibleEditingTeamIndex = remapIndexAfterMove(flexibleEditingTeamIndex, from, to);
+    }
+}
+
+/** Переставить команду в списке (порядок = очередь ходов). Очки/пропуски остаются у команды. */
+function moveFlexibleTeamToIndex(from, to) {
+    const teams = flexibleTournamentState.teams;
+    if (!teams || !teams.length) return false;
+    if (from < 0 || to < 0 || from >= teams.length || to >= teams.length) return false;
+    if (from === to) return false;
+    const [item] = teams.splice(from, 1);
+    teams.splice(to, 0, item);
+    remapFlexibleIndexArraysAfterTeamMove(from, to);
+    return true;
+}
+
+function moveFlexibleTeam(index, delta) {
+    const to = index + (delta < 0 ? -1 : 1);
+    if (!moveFlexibleTeamToIndex(index, to)) return;
+    renderFlexibleTeamsList();
+    writeFlexibleTournamentToStorage();
+    if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
 }
 
 /** Индекс команды в режиме редактирования в блоке «Команды» (null = никто) */
@@ -4310,6 +4419,7 @@ function renderFlexibleTeamsList() {
     applyFlexibleCountDensity(list, flexibleTournamentState.teams.length);
     syncFlexibleMaxTeamsCopy();
     list.innerHTML = '';
+    const teamCount = flexibleTournamentState.teams.length;
     flexibleTournamentState.teams.forEach((team, index) => {
         const playingRow = isFlexibleTeamPlayingNextRound(index);
         const row = document.createElement('div');
@@ -4317,6 +4427,7 @@ function renderFlexibleTeamsList() {
             'team-item' +
             (flexibleEditingTeamIndex === index ? ' team-item--editing' : '') +
             (playingRow ? ' team-item--playing' : '');
+        row.dataset.teamIndex = String(index);
 
         if (flexibleEditingTeamIndex === index) {
             const fields = document.createElement('div');
@@ -4370,6 +4481,74 @@ function renderFlexibleTeamsList() {
             return;
         }
 
+        const order = document.createElement('div');
+        order.className = 'ft-team-order';
+        order.setAttribute('aria-label', 'Порядок команды');
+        const upBtn = document.createElement('button');
+        upBtn.type = 'button';
+        upBtn.className = 'btn btn-secondary btn-small ft-order-btn';
+        upBtn.textContent = '↑';
+        upBtn.title = 'Выше в очереди';
+        upBtn.setAttribute('aria-label', 'Переместить команду выше');
+        upBtn.disabled = index === 0;
+        upBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            moveFlexibleTeam(index, -1);
+        });
+        const downBtn = document.createElement('button');
+        downBtn.type = 'button';
+        downBtn.className = 'btn btn-secondary btn-small ft-order-btn';
+        downBtn.textContent = '↓';
+        downBtn.title = 'Ниже в очереди';
+        downBtn.setAttribute('aria-label', 'Переместить команду ниже');
+        downBtn.disabled = index >= teamCount - 1;
+        downBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            moveFlexibleTeam(index, 1);
+        });
+        const dragHandle = document.createElement('span');
+        dragHandle.className = 'ft-drag-handle';
+        dragHandle.title = 'Перетащите, чтобы изменить порядок';
+        dragHandle.textContent = '⋮⋮';
+        dragHandle.setAttribute('aria-hidden', 'true');
+        order.appendChild(upBtn);
+        order.appendChild(downBtn);
+        order.appendChild(dragHandle);
+
+        row.draggable = true;
+        row.addEventListener('dragstart', (ev) => {
+            ev.dataTransfer.setData('text/plain', String(index));
+            ev.dataTransfer.effectAllowed = 'move';
+            row.classList.add('team-item--dragging');
+        });
+        row.addEventListener('dragend', () => {
+            row.classList.remove('team-item--dragging');
+            list.querySelectorAll('.team-item--drag-over').forEach((el) => {
+                el.classList.remove('team-item--drag-over');
+            });
+        });
+        row.addEventListener('dragover', (ev) => {
+            ev.preventDefault();
+            ev.dataTransfer.dropEffect = 'move';
+            row.classList.add('team-item--drag-over');
+        });
+        row.addEventListener('dragleave', () => {
+            row.classList.remove('team-item--drag-over');
+        });
+        row.addEventListener('drop', (ev) => {
+            ev.preventDefault();
+            row.classList.remove('team-item--drag-over');
+            const from = parseInt(ev.dataTransfer.getData('text/plain'), 10);
+            if (Number.isNaN(from) || from === index) return;
+            if (moveFlexibleTeamToIndex(from, index)) {
+                renderFlexibleTeamsList();
+                writeFlexibleTournamentToStorage();
+                if (typeof window.__aliasStandaloneHostPush === 'function') {
+                    window.__aliasStandaloneHostPush(null);
+                }
+            }
+        });
+
         const info = document.createElement('div');
         info.className = 'team-info';
         const h4 = document.createElement('h4');
@@ -4408,6 +4587,7 @@ function renderFlexibleTeamsList() {
         actions.appendChild(editBtn);
         actions.appendChild(delBtn);
 
+        row.appendChild(order);
         row.appendChild(info);
         row.appendChild(actions);
         list.appendChild(row);

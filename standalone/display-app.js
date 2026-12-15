@@ -1277,6 +1277,50 @@
         if (displayTwPlayer) displayTwPlayer.textContent = twBoard.playerInfo || '';
     }
 
+    var lastGongSeqHandled = 0;
+    var gongBootstrapped = false;
+
+    function postGongAck(seq, played) {
+        var msg = { type: 'GONG_ACK', v: 1, seq: Number(seq) || 0, played: !!played, _ts: Date.now() };
+        if (bc) {
+            try {
+                bc.postMessage(msg);
+            } catch (e) {}
+        }
+        if (window.opener && !window.opener.closed) {
+            try {
+                window.opener.postMessage(msg, '*');
+            } catch (e2) {}
+        }
+    }
+
+    function maybePlayGongFromState(state) {
+        if (!state) return;
+        var seq = Number(state.gongSeq) || 0;
+        if (!gongBootstrapped) {
+            gongBootstrapped = true;
+            lastGongSeqHandled = seq;
+            return;
+        }
+        if (seq < 1 || seq === lastGongSeqHandled) return;
+        lastGongSeqHandled = seq;
+        if (state.gongEnabled === false) {
+            postGongAck(seq, false);
+            return;
+        }
+        if (!window.AliasGong) {
+            postGongAck(seq, false);
+            return;
+        }
+        if (!AliasGong.tryClaim(seq)) {
+            postGongAck(seq, true);
+            return;
+        }
+        if (!AliasGong.isUnlocked()) AliasGong.unlock();
+        var ok = AliasGong.isUnlocked() && AliasGong.play();
+        postGongAck(seq, ok);
+    }
+
     function setViews(state) {
         lastIdleBgState = state || null;
         if (state && state.idleBgChoice) {
@@ -1289,6 +1333,7 @@
             }
         }
         syncGameBannerFromState(state);
+        maybePlayGongFromState(state);
         var phase = state.phase || 'idle';
         var screenId = state.screenId || '';
 
@@ -1838,6 +1883,7 @@
                 lastSession = d._session;
                 lastSeq = 0;
                 lastAppliedTs = 0;
+                gongBootstrapped = false;
             }
         } else if (lastSession) {
             return;
@@ -1909,6 +1955,10 @@
                 applyCachedBannerIfVisible();
             })
             .catch(function () {});
+    }
+
+    if (window.AliasGong && typeof AliasGong.bindUnlockOnGesture === 'function') {
+        AliasGong.bindUnlockOnGesture(document);
     }
 
     window.addEventListener('beforeunload', function () {
