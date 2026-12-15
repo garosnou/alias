@@ -605,6 +605,8 @@
                 maxSkipsAllowed: gs && gs.maxSkipsAllowed > 0 ? gs.maxSkipsAllowed : null,
                 awaitingCustomWordPack: !!(gs && gs.awaitingCustomWordPack),
                 finalWordPhase: !!(gs && gs.finalWordPhase),
+                gongEnabled: typeof isGongSoundEnabled === 'function' ? isGongSoundEnabled() : true,
+                gongSeq: typeof getAliasGongSeq === 'function' ? getAliasGongSeq() : 0,
                 idleBgFiles:
                     typeof getHallBgFileList === 'function' ? getHallBgFileList() : [],
                 idleBgChoice:
@@ -727,19 +729,83 @@
         sendBannerMedia();
     }
 
+    var pendingGongSeq = 0;
+    var gongFallbackTimer = null;
+
+    function clearGongFallback() {
+        if (gongFallbackTimer) {
+            clearTimeout(gongFallbackTimer);
+            gongFallbackTimer = null;
+        }
+    }
+
+    function playGongOnHost(seq) {
+        if (typeof isGongSoundEnabled === 'function' && !isGongSoundEnabled()) return;
+        if (!window.AliasGong) return;
+        if (!AliasGong.tryClaim(seq)) return;
+        if (!AliasGong.isUnlocked()) AliasGong.unlock();
+        if (AliasGong.isUnlocked()) AliasGong.play();
+    }
+
+    function scheduleGongFallback(seq) {
+        pendingGongSeq = seq;
+        clearGongFallback();
+        gongFallbackTimer = setTimeout(function () {
+            gongFallbackTimer = null;
+            if (pendingGongSeq !== seq) return;
+            playGongOnHost(seq);
+            pendingGongSeq = 0;
+        }, 500);
+    }
+
+    function onGongAck(d) {
+        if (!d || d.type !== 'GONG_ACK') return;
+        var seq = Number(d.seq) || 0;
+        if (!seq || seq !== pendingGongSeq) return;
+        if (d.played) {
+            clearGongFallback();
+            pendingGongSeq = 0;
+            return;
+        }
+        clearGongFallback();
+        pendingGongSeq = 0;
+        playGongOnHost(seq);
+    }
+
+    window.__aliasStandaloneNotifyGong = function (seq) {
+        var n = Number(seq) || 0;
+        if (n < 1) return;
+        send(null);
+        scheduleGongFallback(n);
+    };
+
     if (bc) {
         bc.addEventListener('message', function (ev) {
             var d = ev && ev.data;
-            if (!d || d.type !== 'REQUEST_FULL') return;
+            if (!d) return;
+            if (d.type === 'GONG_ACK') {
+                onGongAck(d);
+                return;
+            }
+            if (d.type !== 'REQUEST_FULL') return;
             forceFullSyncAndSend();
         });
     }
 
     window.addEventListener('message', function (ev) {
         var d = ev && ev.data;
-        if (!d || d.type !== 'REQUEST_FULL') return;
+        if (!d) return;
+        if (d.type === 'GONG_ACK') {
+            onGongAck(d);
+            return;
+        }
+        if (d.type !== 'REQUEST_FULL') return;
         forceFullSyncAndSend();
     });
+
+    if (window.AliasGong && typeof AliasGong.bindUnlockOnGesture === 'function') {
+        AliasGong.bindUnlockOnGesture(document);
+    }
 
     /** Окно зала, открытое с этого же host (нужно для file:// — BroadcastChannel между двумя файлами не работает). */
     window.__aliasStandaloneOpenHallWindow = function () {
@@ -865,7 +931,9 @@
         'removeFlexibleTeam',
         'startFlexibleTeamEdit',
         'cancelFlexibleTeamEdit',
-        'saveFlexibleTeamEdit'
+        'saveFlexibleTeamEdit',
+        'moveFlexibleTeam',
+        'moveFlexibleRoundSlot'
     ].forEach(wrapPost);
 
     window.addEventListener('load', function () {

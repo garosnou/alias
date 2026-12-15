@@ -102,8 +102,14 @@
                     <option value="120">120 секунд</option>
                 </select>
             </div>
-            
-            
+
+            <div class="settings-group">
+                <label class="flexible-check-label" for="setting-gong-sound">
+                    <input type="checkbox" id="setting-gong-sound" checked>
+                    Звук гонга
+                </label>
+                <p class="hint">При обнулении таймера раунда на экране зала звучит гонг (офлайн, без файлов). Если звук зала заблокирован браузером — сыграет у ведущего. Сохраняется в этом браузере.</p>
+            </div>
             
             <div class="settings-group" id="category-selector">
                 <label for="category">Категория слов:</label>
@@ -444,7 +450,7 @@
     <div id="flexible-tournament-setup" class="screen">
         <div class="container flexible-setup-shell">
             <h2>Гибкий турнир</h2>
-            <p class="hint flexible-setup-lead">Создайте команды заранее или добавляйте по ходу. Состав и очки сохраняются в браузере до сброса. В списке команд отметьте <strong>«Играет»</strong> у участников следующего раунда (до <strong data-flexible-max-teams>32</strong>) и нажмите «Вызвать команды» — зал увидит состав. Число <strong>кругов</strong> по умолчанию равно числу игроков у самой большой из выбранных команд (можно задать вручную ниже). У команды меньше игроков — те же игроки снова по кругу.</p>
+            <p class="hint flexible-setup-lead">Создайте команды заранее или добавляйте по ходу. Состав и очки сохраняются в браузере до сброса. Порядок команд в списке — очередь ходов: стрелки ↑↓ или перетаскивание. В списке отметьте <strong>«Играет»</strong> у участников следующего раунда (до <strong data-flexible-max-teams>32</strong>) и нажмите «Вызвать команды» — зал увидит состав. Число <strong>кругов</strong> по умолчанию равно числу игроков у самой большой из выбранных команд (можно задать вручную ниже). У команды меньше игроков — те же игроки снова по кругу.</p>
 
             <div class="flexible-setup-columns">
             <div class="flexible-setup-col flexible-setup-col--settings">
@@ -732,6 +738,7 @@
     <script src="bg/manifest.js"></script>
     <script src="media-store.js"></script>
     <script src="words.js"></script>
+    <script src="gong.js"></script>
     <script src="script.js"></script>
     <script src="host-bridge.js"></script>
 </body>
