@@ -4113,7 +4113,6 @@ window.getAliasGongSeq = function () {
     return aliasGongSeq || 0;
 };
 window.moveFlexibleTeam = moveFlexibleTeam;
-window.moveFlexibleRoundSlot = moveFlexibleRoundSlot;
 
 // -------------------------
 // Гибкий турнир (реализация)
@@ -4346,53 +4345,6 @@ function moveFlexibleTeam(index, delta) {
     const to = index + (delta < 0 ? -1 : 1);
     if (!moveFlexibleTeamToIndex(index, to)) return;
     renderFlexibleTeamsList();
-    writeFlexibleTournamentToStorage();
-    if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
-}
-
-function isFlexibleMidTurn() {
-    return !!(gameState && gameState.isPlaying);
-}
-
-/** Между ходами можно менять порядок слотов раунда (не во время игры). */
-function canReorderFlexibleRoundSlots() {
-    if (isFlexibleMidTurn()) return false;
-    if (!flexibleTournamentState.isFlexibleMode) return false;
-    if (!flexibleTournamentState.roundTeamIndices || flexibleTournamentState.roundTeamIndices.length < 2) {
-        return false;
-    }
-    return true;
-}
-
-function moveFlexibleRoundSlotToIndex(from, to) {
-    if (!canReorderFlexibleRoundSlots()) {
-        if (isFlexibleMidTurn()) showNotification('Нельзя менять порядок во время хода');
-        return false;
-    }
-    const idxs = flexibleTournamentState.roundTeamIndices;
-    if (!idxs || from < 0 || to < 0 || from >= idxs.length || to >= idxs.length || from === to) {
-        return false;
-    }
-    const scores = flexibleTournamentState.roundScores || [];
-    const skips = ensureFlexibleRoundSkips();
-    while (scores.length < idxs.length) scores.push(0);
-    while (skips.length < idxs.length) skips.push(0);
-    const [ti] = idxs.splice(from, 1);
-    idxs.splice(to, 0, ti);
-    const [sc] = scores.splice(from, 1);
-    scores.splice(to, 0, sc != null ? sc : 0);
-    const [sk] = skips.splice(from, 1);
-    skips.splice(to, 0, sk != null ? sk : 0);
-    flexibleTournamentState.roundScores = scores;
-    flexibleTournamentState.roundSkips = skips;
-    return true;
-}
-
-function moveFlexibleRoundSlot(index, delta) {
-    const to = index + (delta < 0 ? -1 : 1);
-    if (!moveFlexibleRoundSlotToIndex(index, to)) return;
-    updateFlexibleMatchScreen();
-    updateFlexiblePlayerInfo();
     writeFlexibleTournamentToStorage();
     if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
 }
@@ -4812,7 +4764,19 @@ function updateFlexibleMatchScreen() {
     const scores = flexibleTournamentState.roundScores || [];
     const skips = ensureFlexibleRoundSkips();
     const turn = getFlexibleCurrentTurn();
-    const canReorder = canReorderFlexibleRoundSlots();
+    const pills = idxs.map((ti, i) => {
+        const t = flexibleTournamentState.teams[ti];
+        const sc = scores[i] != null ? scores[i] : 0;
+        const sk = skips[i] != null ? skips[i] : 0;
+        const activeCard = turn && turn.slot === i ? ' host-ft-card--active' : '';
+        return `
+            <div class="host-ft-score-card${activeCard}" data-score="${Math.round(sc)}" data-skipped="${Math.round(sk)}">
+                <span class="host-ft-card-name">${t ? escapeHtmlFlexible(t.name) : '—'}</span>
+                <strong class="host-ft-card-num" id="ft-score-${i}">${renderFlexiblePointsSkippedHtml(sc, sk)}</strong>
+                <span class="host-ft-card-stat-lbl ft-stat-lbl-split">${renderFlexiblePointsSkippedLabelHtml()}</span>
+            </div>
+        `;
+    }).join('');
     info.classList.toggle('ft-match-info--many-teams', idxs.length >= 8);
     applyFlexibleCountDensity(info, idxs.length);
     applyFlexibleCountDensity(document.getElementById('flexible-tournament-match'), idxs.length);
@@ -4832,105 +4796,13 @@ function updateFlexibleMatchScreen() {
         flexibleTournamentState.turnOrder === 'byTeam'
             ? 'подряд по командам: сначала все ходы первой выбранной команды, затем второй и т.д.'
             : 'по кругу команд: в каждом круге по одному объясняющему с каждой команды по очереди';
-    const reorderHint = canReorder
-        ? '<p class="hint ft-match-reorder-hint">Между ходами можно менять порядок команд стрелками или перетаскиванием — очередь «Следующий ход» и экран зала обновятся. Очки и пропуски остаются у команды.</p>'
-        : '';
     info.innerHTML = `
         <h3>Текущие результаты</h3>
-        <div class="ft-score-strip host-ft-playing-inner host-ft-score-strip--match${idxs.length >= 6 ? ' host-ft-teams-dense host-ft-teams-dense--match' : ''}${idxs.length >= 9 ? ' ft-density-dense' : ''}${idxs.length >= 17 ? ' ft-density-lots' : ''}${canReorder ? ' host-ft-score-strip--reorder' : ''}" data-team-count="${idxs.length}" data-count="${idxs.length}"></div>
-        ${reorderHint}
+        <div class="ft-score-strip host-ft-playing-inner host-ft-score-strip--match${idxs.length >= 6 ? ' host-ft-teams-dense host-ft-teams-dense--match' : ''}${idxs.length >= 9 ? ' ft-density-dense' : ''}${idxs.length >= 17 ? ' ft-density-lots' : ''}" data-team-count="${idxs.length}" data-count="${idxs.length}">${pills}</div>
         <p><strong>Кругов в раунде:</strong> ${circlesHint}</p>
         <p><strong>Порядок ходов:</strong> ${orderHint}</p>
         <p><strong>Команд в раунде:</strong> ${idxs.length} · <strong>Всего ходов:</strong> ${totalTurns}</p>
     `;
-    const strip = info.querySelector('.ft-score-strip');
-    if (!strip) return;
-    idxs.forEach((ti, i) => {
-        const t = flexibleTournamentState.teams[ti];
-        const sc = scores[i] != null ? scores[i] : 0;
-        const sk = skips[i] != null ? skips[i] : 0;
-        const activeCard = turn && turn.slot === i ? ' host-ft-card--active' : '';
-        const card = document.createElement('div');
-        card.className = 'host-ft-score-card' + activeCard + (canReorder ? ' host-ft-score-card--reorder' : '');
-        card.dataset.score = String(Math.round(sc));
-        card.dataset.skipped = String(Math.round(sk));
-        card.dataset.slotIndex = String(i);
-        if (canReorder) {
-            card.draggable = true;
-            card.addEventListener('dragstart', (ev) => {
-                ev.dataTransfer.setData('text/plain', String(i));
-                ev.dataTransfer.effectAllowed = 'move';
-                card.classList.add('host-ft-score-card--dragging');
-            });
-            card.addEventListener('dragend', () => {
-                card.classList.remove('host-ft-score-card--dragging');
-                strip.querySelectorAll('.host-ft-score-card--drag-over').forEach((el) => {
-                    el.classList.remove('host-ft-score-card--drag-over');
-                });
-            });
-            card.addEventListener('dragover', (ev) => {
-                ev.preventDefault();
-                ev.dataTransfer.dropEffect = 'move';
-                card.classList.add('host-ft-score-card--drag-over');
-            });
-            card.addEventListener('dragleave', () => {
-                card.classList.remove('host-ft-score-card--drag-over');
-            });
-            card.addEventListener('drop', (ev) => {
-                ev.preventDefault();
-                card.classList.remove('host-ft-score-card--drag-over');
-                const from = parseInt(ev.dataTransfer.getData('text/plain'), 10);
-                if (Number.isNaN(from) || from === i) return;
-                if (moveFlexibleRoundSlotToIndex(from, i)) {
-                    updateFlexibleMatchScreen();
-                    updateFlexiblePlayerInfo();
-                    writeFlexibleTournamentToStorage();
-                    if (typeof window.__aliasStandaloneHostPush === 'function') {
-                        window.__aliasStandaloneHostPush(null);
-                    }
-                }
-            });
-            const order = document.createElement('div');
-            order.className = 'ft-slot-order';
-            const upBtn = document.createElement('button');
-            upBtn.type = 'button';
-            upBtn.className = 'btn btn-secondary btn-small ft-order-btn';
-            upBtn.textContent = '↑';
-            upBtn.title = 'Раньше в очереди';
-            upBtn.disabled = i === 0;
-            upBtn.addEventListener('click', (ev) => {
-                ev.stopPropagation();
-                moveFlexibleRoundSlot(i, -1);
-            });
-            const downBtn = document.createElement('button');
-            downBtn.type = 'button';
-            downBtn.className = 'btn btn-secondary btn-small ft-order-btn';
-            downBtn.textContent = '↓';
-            downBtn.title = 'Позже в очереди';
-            downBtn.disabled = i >= idxs.length - 1;
-            downBtn.addEventListener('click', (ev) => {
-                ev.stopPropagation();
-                moveFlexibleRoundSlot(i, 1);
-            });
-            order.appendChild(upBtn);
-            order.appendChild(downBtn);
-            card.appendChild(order);
-        }
-        const name = document.createElement('span');
-        name.className = 'host-ft-card-name';
-        name.textContent = t ? t.name : '—';
-        const num = document.createElement('strong');
-        num.className = 'host-ft-card-num';
-        num.id = 'ft-score-' + i;
-        num.innerHTML = renderFlexiblePointsSkippedHtml(sc, sk);
-        const lbl = document.createElement('span');
-        lbl.className = 'host-ft-card-stat-lbl ft-stat-lbl-split';
-        lbl.innerHTML = renderFlexiblePointsSkippedLabelHtml();
-        card.appendChild(name);
-        card.appendChild(num);
-        card.appendChild(lbl);
-        strip.appendChild(card);
-    });
 }
 
 function updateFlexiblePlayerInfo() {

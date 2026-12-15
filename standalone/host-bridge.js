@@ -932,8 +932,7 @@
         'startFlexibleTeamEdit',
         'cancelFlexibleTeamEdit',
         'saveFlexibleTeamEdit',
-        'moveFlexibleTeam',
-        'moveFlexibleRoundSlot'
+        'moveFlexibleTeam'
     ].forEach(wrapPost);
 
     window.addEventListener('load', function () {
