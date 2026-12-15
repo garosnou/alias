@@ -31,8 +31,14 @@ let gameState = {
 let settings = {
     gameTime: 60,
     category: 'general',
-    wordSource: 'builtin' // builtin | custom | themes
+    wordSource: 'builtin', // builtin | custom | themes
+    /** Гонг при нуле таймера хода */
+    gongEnabled: true,
+    /** hall — зал с запасным звуком у ведущего; host — только ведущий; both — оба экрана */
+    gongTarget: 'hall'
 };
+
+let gongPlayedThisTurn = false;
 
 // Хранилище пользовательских слов (в памяти)
 let CUSTOM_WORDS = null;
@@ -342,6 +348,9 @@ document.addEventListener('DOMContentLoaded', function() {
     setupThemePackControls();
     setupCustomPackDepletedOverlay();
     setupFlexibleTournamentFormListeners();
+    setupGongSettingsListeners();
+    setupHostGongUnlock();
+    setupFlexibleTeamReorderUi();
     initFlexibleTurnResultsWordEdit();
     setupHallBackgroundControls();
     setupGameBannerControls();
@@ -1289,11 +1298,85 @@ function loadCustomWordsFromStorage() {
 }
 
 // Загрузка настроек из localStorage
+function normalizeGongTarget(value) {
+    return value === 'host' || value === 'both' ? value : 'hall';
+}
+
+function isGongEnabled() {
+    return settings.gongEnabled !== false;
+}
+
+function syncGongSettingsUI() {
+    const enabled = isGongEnabled();
+    const target = normalizeGongTarget(settings.gongTarget);
+    const ge = document.getElementById('gong-enabled');
+    const gt = document.getElementById('gong-target');
+    const fe = document.getElementById('flexible-gong-enabled');
+    const ft = document.getElementById('flexible-gong-target');
+    if (ge) ge.checked = enabled;
+    if (gt) gt.value = target;
+    if (fe) fe.checked = enabled;
+    if (ft) ft.value = target;
+}
+
+function persistGongSettings() {
+    try {
+        const raw = localStorage.getItem('alias-settings');
+        const saved = raw ? JSON.parse(raw) : {};
+        const next = Object.assign({}, saved, settings);
+        next.gongEnabled = isGongEnabled();
+        next.gongTarget = normalizeGongTarget(settings.gongTarget);
+        localStorage.setItem('alias-settings', JSON.stringify(next));
+    } catch (_) {}
+}
+
+function applyGongSettingsFromForm(enabledEl, targetEl) {
+    if (enabledEl) settings.gongEnabled = !!enabledEl.checked;
+    if (targetEl) settings.gongTarget = normalizeGongTarget(targetEl.value);
+    persistGongSettings();
+    syncGongSettingsUI();
+    if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
+}
+
+function setupGongSettingsListeners() {
+    [
+        ['gong-enabled', 'gong-target'],
+        ['flexible-gong-enabled', 'flexible-gong-target']
+    ].forEach((ids) => {
+        const enabledEl = document.getElementById(ids[0]);
+        const targetEl = document.getElementById(ids[1]);
+        const onChange = () => applyGongSettingsFromForm(enabledEl, targetEl);
+        if (enabledEl) enabledEl.addEventListener('change', onChange);
+        if (targetEl) targetEl.addEventListener('change', onChange);
+    });
+}
+
+function setupHostGongUnlock() {
+    if (window.AliasGong && typeof window.AliasGong.attachUnlock === 'function') {
+        window.AliasGong.attachUnlock(window);
+    }
+}
+
+function triggerRoundGong() {
+    if (gongPlayedThisTurn) return;
+    gongPlayedThisTurn = true;
+    if (!isGongEnabled()) return;
+    if (typeof window.__aliasStandaloneHostTriggerGong === 'function') {
+        window.__aliasStandaloneHostTriggerGong();
+        return;
+    }
+    if (window.AliasGong && typeof window.AliasGong.play === 'function') {
+        window.AliasGong.play();
+    }
+}
+
 function loadSettings() {
     const savedSettings = localStorage.getItem('alias-settings');
     if (savedSettings) {
         settings = { ...settings, ...JSON.parse(savedSettings) };
     }
+    settings.gongEnabled = settings.gongEnabled !== false;
+    settings.gongTarget = normalizeGongTarget(settings.gongTarget);
     updateSettingsUI();
     updateMainInfoBanner();
 }
@@ -1318,7 +1401,15 @@ function saveSettings() {
         settings.category = 'theme';
     }
 
+    const gongEnabledEl = document.getElementById('gong-enabled');
+    const gongTargetEl = document.getElementById('gong-target');
+    if (gongEnabledEl) settings.gongEnabled = !!gongEnabledEl.checked;
+    if (gongTargetEl) settings.gongTarget = normalizeGongTarget(gongTargetEl.value);
+    settings.gongEnabled = settings.gongEnabled !== false;
+    settings.gongTarget = normalizeGongTarget(settings.gongTarget);
+
     localStorage.setItem('alias-settings', JSON.stringify(settings));
+    syncGongSettingsUI();
     showNotification('Настройки сохранены!');
     showMainMenu();
     updateMainInfoBanner();
@@ -1336,6 +1427,7 @@ function updateSettingsUI() {
     updateWordSourceUI();
     updateHallBgStatus();
     updateGameBannerStatus();
+    syncGongSettingsUI();
 }
 
 function emptyGameBannerPayload() {
@@ -2420,11 +2512,13 @@ function startTimer() {
         clearInterval(gameState.timerInterval);
         gameState.timerInterval = null;
     }
+    gongPlayedThisTurn = false;
     gameState.timerInterval = setInterval(() => {
         if (!gameState.isPaused) {
             gameState.timeRemaining--;
             updateTimer();
             if (gameState.timeRemaining <= 0) {
+                triggerRoundGong();
                 if (isFlexibleActiveRound()) {
                     onFlexibleTimeExpired();
                 } else {
@@ -4073,6 +4167,10 @@ window.confirmFlexibleTurnContinue = confirmFlexibleTurnContinue;
 window.flexNotGuessedLastWord = flexNotGuessedLastWord;
 window.resetFlexibleTournamentPersisted = resetFlexibleTournamentPersisted;
 window.addFlexibleTeamQuick = addFlexibleTeamQuick;
+window.moveFlexibleTeam = moveFlexibleTeam;
+window.moveFlexibleTeamBy = moveFlexibleTeamBy;
+window.moveFlexibleRoundSlot = moveFlexibleRoundSlot;
+window.moveFlexibleCallTeam = moveFlexibleCallTeam;
 window.buildHallScoreboardForSync = buildHallScoreboardForSync;
 window.buildFlexibleRoundPodium = buildFlexibleRoundPodium;
 window.getFlexibleTournamentState = function () {
@@ -4301,6 +4399,309 @@ function toggleFlexibleTeamPlayingNextRound(index) {
     if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
 }
 
+function canReorderFlexibleTeams() {
+    if (gameState && gameState.isPlaying) return false;
+    const active = document.querySelector('.screen.active');
+    const sid = active ? active.id : '';
+    if (sid === 'game-screen' || sid === 'pause-screen' || sid === 'flexible-turn-results') {
+        return false;
+    }
+    return true;
+}
+
+function remapFlexibleIndexAfterMove(idx, from, to) {
+    const n = parseInt(idx, 10);
+    if (Number.isNaN(n)) return idx;
+    if (n === from) return to;
+    if (from < to) {
+        if (n > from && n <= to) return n - 1;
+    } else if (to < from) {
+        if (n >= to && n < from) return n + 1;
+    }
+    return n;
+}
+
+function remapFlexibleIndexArray(arr, from, to) {
+    if (!Array.isArray(arr)) return arr;
+    return arr.map((i) => remapFlexibleIndexAfterMove(i, from, to));
+}
+
+function sortFlexibleIndexListByPool(list) {
+    if (!Array.isArray(list)) return list;
+    const n = flexibleTournamentState.teams.length;
+    return list
+        .filter((i) => typeof i === 'number' && i >= 0 && i < n)
+        .slice()
+        .sort((a, b) => a - b);
+}
+
+function syncFlexibleRoundSlotsToPoolOrder() {
+    const idxs = flexibleTournamentState.roundTeamIndices;
+    if (!Array.isArray(idxs) || !idxs.length) return;
+    const scores = Array.isArray(flexibleTournamentState.roundScores)
+        ? flexibleTournamentState.roundScores
+        : [];
+    const skips = ensureFlexibleRoundSkips();
+    const rows = idxs.map((ti, slot) => ({
+        ti,
+        score: scores[slot] != null ? scores[slot] : 0,
+        skip: skips[slot] != null ? skips[slot] : 0
+    }));
+    rows.sort((a, b) => a.ti - b.ti);
+    flexibleTournamentState.roundTeamIndices = rows.map((r) => r.ti);
+    flexibleTournamentState.roundScores = rows.map((r) => r.score);
+    flexibleTournamentState.roundSkips = rows.map((r) => r.skip);
+}
+
+function afterFlexibleTeamOrderChange() {
+    writeFlexibleTournamentToStorage();
+    renderFlexibleTeamsList();
+    const callScreen = document.getElementById('flexible-tournament-call');
+    if (callScreen && callScreen.classList.contains('active')) {
+        renderFlexibleCallCards();
+    }
+    const matchScreen = document.getElementById('flexible-tournament-match');
+    if (matchScreen && matchScreen.classList.contains('active')) {
+        updateFlexibleMatchScreen();
+        updateFlexiblePlayerInfo();
+    }
+    if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
+}
+
+function moveFlexibleTeam(fromIndex, toIndex) {
+    const teams = flexibleTournamentState.teams;
+    const n = teams.length;
+    const from = parseInt(fromIndex, 10);
+    const to = parseInt(toIndex, 10);
+    if (Number.isNaN(from) || Number.isNaN(to) || from === to) return false;
+    if (from < 0 || to < 0 || from >= n || to >= n) return false;
+    if (!canReorderFlexibleTeams()) {
+        showNotification('Порядок команд можно менять до старта хода и между ходами');
+        return false;
+    }
+    const [item] = teams.splice(from, 1);
+    teams.splice(to, 0, item);
+
+    flexibleTournamentState.nextRoundTeamIndices = sortFlexibleIndexListByPool(
+        remapFlexibleIndexArray(flexibleTournamentState.nextRoundTeamIndices || [], from, to)
+    );
+    if (Array.isArray(flexibleTournamentState.pendingRoundTeamIndices)) {
+        flexibleTournamentState.pendingRoundTeamIndices = sortFlexibleIndexListByPool(
+            remapFlexibleIndexArray(flexibleTournamentState.pendingRoundTeamIndices, from, to)
+        );
+    }
+    if (Array.isArray(flexibleTournamentState.roundTeamIndices) && flexibleTournamentState.roundTeamIndices.length) {
+        flexibleTournamentState.roundTeamIndices = remapFlexibleIndexArray(
+            flexibleTournamentState.roundTeamIndices,
+            from,
+            to
+        );
+        if (Array.isArray(flexibleTournamentState.roundPlayerResults)) {
+            flexibleTournamentState.roundPlayerResults.forEach((r) => {
+                r.teamGlobalIndex = remapFlexibleIndexAfterMove(r.teamGlobalIndex, from, to);
+            });
+        }
+        syncFlexibleRoundSlotsToPoolOrder();
+    }
+    if (flexibleEditingTeamIndex != null) {
+        flexibleEditingTeamIndex = remapFlexibleIndexAfterMove(flexibleEditingTeamIndex, from, to);
+    }
+    afterFlexibleTeamOrderChange();
+    return true;
+}
+
+function moveFlexibleTeamBy(index, delta) {
+    return moveFlexibleTeam(index, parseInt(index, 10) + parseInt(delta, 10));
+}
+
+function moveFlexibleRoundSlot(slot, delta) {
+    const idxs = flexibleTournamentState.roundTeamIndices || [];
+    const fromSlot = parseInt(slot, 10);
+    const toSlot = fromSlot + parseInt(delta, 10);
+    if (
+        Number.isNaN(fromSlot) ||
+        Number.isNaN(toSlot) ||
+        fromSlot < 0 ||
+        toSlot < 0 ||
+        fromSlot >= idxs.length ||
+        toSlot >= idxs.length
+    ) {
+        return false;
+    }
+    return moveFlexibleTeam(idxs[fromSlot], idxs[toSlot]);
+}
+
+function moveFlexibleCallTeam(visualIndex, delta) {
+    const picks = flexibleTournamentState.pendingRoundTeamIndices || [];
+    const fromVis = parseInt(visualIndex, 10);
+    const toVis = fromVis + parseInt(delta, 10);
+    if (
+        Number.isNaN(fromVis) ||
+        Number.isNaN(toVis) ||
+        fromVis < 0 ||
+        toVis < 0 ||
+        fromVis >= picks.length ||
+        toVis >= picks.length
+    ) {
+        return false;
+    }
+    return moveFlexibleTeam(picks[fromVis], picks[toVis]);
+}
+
+function createFlexibleOrderButtons(options) {
+    const wrap = document.createElement('div');
+    wrap.className = 'ft-order-btns';
+    const n = options.total;
+    const index = options.index;
+    const up = document.createElement('button');
+    up.type = 'button';
+    up.className = 'ft-order-btn';
+    up.textContent = '▲';
+    up.setAttribute('aria-label', 'Выше');
+    up.title = 'Выше';
+    up.disabled = index <= 0 || n < 2;
+    const down = document.createElement('button');
+    down.type = 'button';
+    down.className = 'ft-order-btn';
+    down.textContent = '▼';
+    down.setAttribute('aria-label', 'Ниже');
+    down.title = 'Ниже';
+    down.disabled = index >= n - 1 || n < 2;
+    if (options.kind === 'round') {
+        up.setAttribute('data-ft-round-move', '-1');
+        down.setAttribute('data-ft-round-move', '1');
+        wrap.setAttribute('data-ft-round-slot', String(index));
+    } else if (options.kind === 'call') {
+        up.setAttribute('data-ft-call-move', '-1');
+        down.setAttribute('data-ft-call-move', '1');
+        wrap.setAttribute('data-ft-call-index', String(index));
+    } else {
+        up.setAttribute('data-ft-team-move', '-1');
+        down.setAttribute('data-ft-team-move', '1');
+        wrap.setAttribute('data-ft-team-index', String(index));
+    }
+    wrap.appendChild(up);
+    wrap.appendChild(down);
+    return wrap;
+}
+
+function flexibleOrderButtonsHtml(kind, index, total) {
+    const upDis = index <= 0 || total < 2 ? ' disabled' : '';
+    const downDis = index >= total - 1 || total < 2 ? ' disabled' : '';
+    const attr =
+        kind === 'round'
+            ? `data-ft-round-slot="${index}"`
+            : kind === 'call'
+              ? `data-ft-call-index="${index}"`
+              : `data-ft-team-index="${index}"`;
+    const upKey = kind === 'round' ? 'data-ft-round-move' : kind === 'call' ? 'data-ft-call-move' : 'data-ft-team-move';
+    return (
+        `<div class="ft-order-btns" ${attr}>` +
+        `<button type="button" class="ft-order-btn" ${upKey}="-1" aria-label="Выше" title="Выше"${upDis}>▲</button>` +
+        `<button type="button" class="ft-order-btn" ${upKey}="1" aria-label="Ниже" title="Ниже"${downDis}>▼</button>` +
+        `</div>`
+    );
+}
+
+let flexibleDragFromIndex = null;
+
+function setupFlexibleTeamReorderUi() {
+    const list = document.getElementById('flexible-teams-list');
+    if (list && list.dataset.ftReorderBound !== '1') {
+        list.dataset.ftReorderBound = '1';
+        list.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-ft-team-move]');
+            if (!btn || btn.disabled) return;
+            const wrap = btn.closest('[data-ft-team-index]');
+            const idx = wrap ? parseInt(wrap.getAttribute('data-ft-team-index'), 10) : NaN;
+            const delta = parseInt(btn.getAttribute('data-ft-team-move'), 10);
+            if (Number.isNaN(idx) || Number.isNaN(delta)) return;
+            moveFlexibleTeamBy(idx, delta);
+        });
+        list.addEventListener('dragstart', (e) => {
+            const row = e.target.closest('.team-item');
+            if (!row || row.classList.contains('team-item--editing') || e.target.closest('button, input')) {
+                e.preventDefault();
+                return;
+            }
+            const idx = parseInt(row.getAttribute('data-team-index'), 10);
+            if (Number.isNaN(idx)) {
+                e.preventDefault();
+                return;
+            }
+            flexibleDragFromIndex = idx;
+            try {
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', String(idx));
+            } catch (_) {}
+            row.classList.add('team-item--dragging');
+        });
+        list.addEventListener('dragover', (e) => {
+            const row = e.target.closest('.team-item');
+            if (!row) return;
+            e.preventDefault();
+            try {
+                e.dataTransfer.dropEffect = 'move';
+            } catch (_) {}
+            list.querySelectorAll('.team-item--drag-over').forEach((el) => {
+                if (el !== row) el.classList.remove('team-item--drag-over');
+            });
+            row.classList.add('team-item--drag-over');
+        });
+        list.addEventListener('dragleave', (e) => {
+            const row = e.target.closest('.team-item');
+            if (row && !row.contains(e.relatedTarget)) row.classList.remove('team-item--drag-over');
+        });
+        list.addEventListener('drop', (e) => {
+            e.preventDefault();
+            const row = e.target.closest('.team-item');
+            list.querySelectorAll('.team-item--drag-over, .team-item--dragging').forEach((el) => {
+                el.classList.remove('team-item--drag-over', 'team-item--dragging');
+            });
+            if (!row) return;
+            const to = parseInt(row.getAttribute('data-team-index'), 10);
+            const from = flexibleDragFromIndex;
+            flexibleDragFromIndex = null;
+            if (Number.isNaN(to) || from == null || from === to) return;
+            moveFlexibleTeam(from, to);
+        });
+        list.addEventListener('dragend', () => {
+            flexibleDragFromIndex = null;
+            list.querySelectorAll('.team-item--drag-over, .team-item--dragging').forEach((el) => {
+                el.classList.remove('team-item--drag-over', 'team-item--dragging');
+            });
+        });
+    }
+
+    const match = document.getElementById('ft-match-info');
+    if (match && match.dataset.ftReorderBound !== '1') {
+        match.dataset.ftReorderBound = '1';
+        match.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-ft-round-move]');
+            if (!btn || btn.disabled) return;
+            const wrap = btn.closest('[data-ft-round-slot]');
+            const slot = wrap ? parseInt(wrap.getAttribute('data-ft-round-slot'), 10) : NaN;
+            const delta = parseInt(btn.getAttribute('data-ft-round-move'), 10);
+            if (Number.isNaN(slot) || Number.isNaN(delta)) return;
+            moveFlexibleRoundSlot(slot, delta);
+        });
+    }
+
+    const call = document.getElementById('ft-call-teams');
+    if (call && call.dataset.ftReorderBound !== '1') {
+        call.dataset.ftReorderBound = '1';
+        call.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-ft-call-move]');
+            if (!btn || btn.disabled) return;
+            const wrap = btn.closest('[data-ft-call-index]');
+            const idx = wrap ? parseInt(wrap.getAttribute('data-ft-call-index'), 10) : NaN;
+            const delta = parseInt(btn.getAttribute('data-ft-call-move'), 10);
+            if (Number.isNaN(idx) || Number.isNaN(delta)) return;
+            moveFlexibleCallTeam(idx, delta);
+        });
+    }
+}
+
 function renderFlexibleTeamsList() {
     const list = document.getElementById('flexible-teams-list');
     if (!list) return;
@@ -4310,6 +4711,7 @@ function renderFlexibleTeamsList() {
     applyFlexibleCountDensity(list, flexibleTournamentState.teams.length);
     syncFlexibleMaxTeamsCopy();
     list.innerHTML = '';
+    const teamCount = flexibleTournamentState.teams.length;
     flexibleTournamentState.teams.forEach((team, index) => {
         const playingRow = isFlexibleTeamPlayingNextRound(index);
         const row = document.createElement('div');
@@ -4317,6 +4719,7 @@ function renderFlexibleTeamsList() {
             'team-item' +
             (flexibleEditingTeamIndex === index ? ' team-item--editing' : '') +
             (playingRow ? ' team-item--playing' : '');
+        row.setAttribute('data-team-index', String(index));
 
         if (flexibleEditingTeamIndex === index) {
             const fields = document.createElement('div');
@@ -4408,6 +4811,8 @@ function renderFlexibleTeamsList() {
         actions.appendChild(editBtn);
         actions.appendChild(delBtn);
 
+        row.draggable = true;
+        row.appendChild(createFlexibleOrderButtons({ kind: 'setup', index, total: teamCount }));
         row.appendChild(info);
         row.appendChild(actions);
         list.appendChild(row);
@@ -4441,25 +4846,33 @@ function callFlexibleTeams() {
         }
     }
     flexibleTournamentState.pendingRoundTeamIndices = picks.slice();
-    const circleCount = getFlexibleRoundCircleCountForIndices(picks);
+    renderFlexibleCallCards();
+    showScreen('flexible-tournament-call');
+    if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
+}
+
+function renderFlexibleCallCards() {
+    const picks = (flexibleTournamentState.pendingRoundTeamIndices || []).slice();
     const host = document.getElementById('ft-call-teams');
+    const circleCount = getFlexibleRoundCircleCountForIndices(picks);
     if (host) {
         applyFlexibleCountDensity(host, picks.length);
-        host.innerHTML = picks.map(i => {
+        const canMove = canReorderFlexibleTeams() && picks.length > 1;
+        host.innerHTML = picks.map((i, vis) => {
             const t = flexibleTournamentState.teams[i];
             const playing = getFlexibleRoundRosterPlayersForTeam(t, circleCount);
-            const playersLine = playing.map(p => escapeHtmlFlexible(p)).join(', ');
+            const playersLine = playing.map((p) => escapeHtmlFlexible(p)).join(', ');
+            const order = canMove ? flexibleOrderButtonsHtml('call', vis, picks.length) : '';
             return `
-                <div class="ft-call-card">
-                    <h3>${escapeHtmlFlexible(t.name)}</h3>
+                <div class="ft-call-card" data-ft-call-card="${vis}">
+                    ${order}
+                    <h3>${escapeHtmlFlexible(t ? t.name : '—')}</h3>
                     <p>${playersLine}</p>
                 </div>
             `;
         }).join('');
     }
     applyFlexibleCountDensity(document.getElementById('flexible-tournament-call'), picks.length);
-    showScreen('flexible-tournament-call');
-    if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
 }
 
 function showFlexibleTournamentSetupFromCall() {
@@ -4584,13 +4997,16 @@ function updateFlexibleMatchScreen() {
     const scores = flexibleTournamentState.roundScores || [];
     const skips = ensureFlexibleRoundSkips();
     const turn = getFlexibleCurrentTurn();
+    const canMove = canReorderFlexibleTeams() && idxs.length > 1;
     const pills = idxs.map((ti, i) => {
         const t = flexibleTournamentState.teams[ti];
         const sc = scores[i] != null ? scores[i] : 0;
         const sk = skips[i] != null ? skips[i] : 0;
         const activeCard = turn && turn.slot === i ? ' host-ft-card--active' : '';
+        const order = canMove ? flexibleOrderButtonsHtml('round', i, idxs.length) : '';
         return `
-            <div class="host-ft-score-card${activeCard}" data-score="${Math.round(sc)}" data-skipped="${Math.round(sk)}">
+            <div class="host-ft-score-card${activeCard}" data-score="${Math.round(sc)}" data-skipped="${Math.round(sk)}" data-ft-round-card="${i}">
+                ${order}
                 <span class="host-ft-card-name">${t ? escapeHtmlFlexible(t.name) : '—'}</span>
                 <strong class="host-ft-card-num" id="ft-score-${i}">${renderFlexiblePointsSkippedHtml(sc, sk)}</strong>
                 <span class="host-ft-card-stat-lbl ft-stat-lbl-split">${renderFlexiblePointsSkippedLabelHtml()}</span>
@@ -4622,6 +5038,7 @@ function updateFlexibleMatchScreen() {
         <p><strong>Кругов в раунде:</strong> ${circlesHint}</p>
         <p><strong>Порядок ходов:</strong> ${orderHint}</p>
         <p><strong>Команд в раунде:</strong> ${idxs.length} · <strong>Всего ходов:</strong> ${totalTurns}</p>
+        ${canMove ? '<p class="hint ft-reorder-hint">Между ходами можно менять очередь стрелками на карточках. Очки и пропуски остаются у команды.</p>' : ''}
     `;
 }
 

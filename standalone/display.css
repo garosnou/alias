@@ -2334,6 +2334,29 @@ html, body {
     overflow-y: auto;
 }
 
+.display-audio-unlock {
+    position: fixed;
+    left: clamp(12px, 2vw, 28px);
+    bottom: clamp(12px, 2.4vh, 28px);
+    z-index: 40;
+}
+
+.display-audio-unlock button {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: rgba(15, 23, 42, 0.72);
+    color: #fff;
+    border-radius: 999px;
+    padding: 0.55rem 0.95rem;
+    font-size: clamp(0.85rem, 1.4vw, 1.05rem);
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+}
+
+.display-audio-unlock button:hover {
+    background: rgba(15, 23, 42, 0.9);
+}
+
 .hidden {
     display: none !important;
 }

@@ -73,6 +73,72 @@
     var lastGameBannerPanel = null;
     var lastGameBannerSrcApplied = '';
     var cachedHallBannerHeightPx = 0;
+    var lastGongId = 0;
+    var lastGongEnabled = true;
+    var lastGongTarget = 'hall';
+    var audioUnlockEl = document.getElementById('display-audio-unlock');
+    var audioUnlockBtn = document.getElementById('display-audio-unlock-btn');
+
+    function hallGongShouldPlay() {
+        return lastGongEnabled && lastGongTarget !== 'host';
+    }
+
+    function hallGongUnlocked() {
+        return !!(window.AliasGong && typeof window.AliasGong.isUnlocked === 'function' && window.AliasGong.isUnlocked());
+    }
+
+    function updateAudioUnlockUi() {
+        if (!audioUnlockEl) return;
+        var need = hallGongShouldPlay() && !hallGongUnlocked();
+        audioUnlockEl.classList.toggle('hidden', !need);
+    }
+
+    function sendGongAck(id, ok) {
+        var msg = { type: 'GONG_ACK', v: 1, id: id, ok: !!ok, _ts: Date.now() };
+        if (bc) {
+            try {
+                bc.postMessage(msg);
+            } catch (e) {}
+        }
+        if (window.opener && !window.opener.closed) {
+            try {
+                window.opener.postMessage(msg, '*');
+            } catch (e2) {}
+        }
+    }
+
+    function handleGongMessage(d) {
+        if (!d || typeof d.id !== 'number') return;
+        if (d.id === lastGongId) return;
+        lastGongId = d.id;
+        if (!hallGongShouldPlay() || !window.AliasGong || typeof window.AliasGong.play !== 'function') {
+            sendGongAck(d.id, false);
+            return;
+        }
+        var canPlay = hallGongUnlocked();
+        sendGongAck(d.id, canPlay);
+        Promise.resolve(window.AliasGong.play()).then(function () {
+            updateAudioUnlockUi();
+        }).catch(function () {
+            updateAudioUnlockUi();
+        });
+    }
+
+    function setupHallGongUnlock() {
+        if (window.AliasGong && typeof window.AliasGong.attachUnlock === 'function') {
+            window.AliasGong.attachUnlock(window);
+        }
+        if (audioUnlockBtn) {
+            audioUnlockBtn.addEventListener('click', function () {
+                if (!window.AliasGong) return;
+                Promise.resolve(window.AliasGong.unlock()).then(function () {
+                    updateAudioUnlockUi();
+                });
+            });
+        }
+        window.addEventListener('alias-gong-unlock', updateAudioUnlockUi);
+        updateAudioUnlockUi();
+    }
 
     function applyFtDensity(el, count) {
         if (!el) return;
@@ -1279,6 +1345,14 @@
 
     function setViews(state) {
         lastIdleBgState = state || null;
+        if (state) {
+            if (state.gongEnabled !== undefined) lastGongEnabled = state.gongEnabled !== false;
+            if (state.gongTarget) {
+                lastGongTarget =
+                    state.gongTarget === 'host' || state.gongTarget === 'both' ? state.gongTarget : 'hall';
+            }
+            updateAudioUnlockUi();
+        }
         if (state && state.idleBgChoice) {
             try {
                 localStorage.setItem(HALL_BG_CHOICE_KEY, String(state.idleBgChoice));
@@ -1827,6 +1901,10 @@
     var lastSession = 0;
 
     function applyIncoming(d) {
+        if (d && d.type === 'GONG') {
+            handleGongMessage(d);
+            return;
+        }
         if (d && d.type === 'BANNER') {
             applyBannerPayload(d);
             return;
@@ -1877,7 +1955,9 @@
     window.addEventListener('message', function (ev) {
         if (!ev.data) return;
         if (window.opener && ev.source && ev.source !== window.opener) return;
-        if (ev.data.type === 'BANNER' || ev.data.type === 'STATE') applyIncoming(ev.data);
+        if (ev.data.type === 'BANNER' || ev.data.type === 'STATE' || ev.data.type === 'GONG') {
+            applyIncoming(ev.data);
+        }
     });
 
     setInterval(function () {
@@ -1893,6 +1973,8 @@
         var raw0 = localStorage.getItem(LS_KEY);
         if (raw0) applyIncoming(JSON.parse(raw0));
     } catch (e) {}
+
+    setupHallGongUnlock();
 
     /* На старте всегда просим полный кадр (обложка темы не ужимается в LS keep) */
     requestFullSync();

@@ -11,6 +11,9 @@
     var hostSession = Date.now();
     var lastBannerRevSentWithSrc = -1;
     var lastThemeCoverSent = '';
+    var gongSeq = 0;
+    var pendingGong = null;
+    var GONG_FALLBACK_MS = 450;
     window.__aliasBannerForceSync = true;
     window.__aliasBannerReady = false;
 
@@ -603,6 +606,13 @@
                 hallScoreboard: hallScoreboard,
                 skipsRemaining: gs && gs.maxSkipsAllowed > 0 ? gs.skipsRemaining : null,
                 maxSkipsAllowed: gs && gs.maxSkipsAllowed > 0 ? gs.maxSkipsAllowed : null,
+                gongEnabled: typeof settings === 'undefined' ? true : settings.gongEnabled !== false,
+                gongTarget:
+                    typeof settings === 'undefined'
+                        ? 'hall'
+                        : settings.gongTarget === 'host' || settings.gongTarget === 'both'
+                          ? settings.gongTarget
+                          : 'hall',
                 awaitingCustomWordPack: !!(gs && gs.awaitingCustomWordPack),
                 finalWordPhase: !!(gs && gs.finalWordPhase),
                 idleBgFiles:
@@ -629,6 +639,83 @@
         }
         return false;
     }
+
+    function playHostGong() {
+        if (window.AliasGong && typeof window.AliasGong.play === 'function') {
+            return window.AliasGong.play();
+        }
+        return Promise.resolve(false);
+    }
+
+    function clearPendingGong() {
+        if (pendingGong && pendingGong.timer) {
+            try {
+                clearTimeout(pendingGong.timer);
+            } catch (e) {}
+        }
+        pendingGong = null;
+    }
+
+    function sendGong(id) {
+        var msg = {
+            type: 'GONG',
+            v: 1,
+            id: id,
+            _ts: Date.now(),
+            _session: hostSession
+        };
+        if (bc) {
+            try {
+                bc.postMessage(msg);
+            } catch (e) {}
+        }
+        postToDisplayWindow(msg);
+    }
+
+    function onGongAck(d) {
+        if (!d || typeof d.id !== 'number' || !pendingGong || d.id !== pendingGong.id) return;
+        if (d.ok) {
+            clearPendingGong();
+            return;
+        }
+        clearPendingGong();
+        playHostGong();
+    }
+
+    window.__aliasStandaloneHostTriggerGong = function () {
+        var enabled = true;
+        var target = 'hall';
+        try {
+            if (typeof settings !== 'undefined') {
+                enabled = settings.gongEnabled !== false;
+                target =
+                    settings.gongTarget === 'host' || settings.gongTarget === 'both'
+                        ? settings.gongTarget
+                        : 'hall';
+            }
+        } catch (e) {}
+        if (!enabled) return;
+        gongSeq += 1;
+        var id = gongSeq;
+        if (target === 'host') {
+            playHostGong();
+            return;
+        }
+        if (target === 'both') {
+            playHostGong();
+            sendGong(id);
+            return;
+        }
+        clearPendingGong();
+        pendingGong = {
+            id: id,
+            timer: setTimeout(function () {
+                pendingGong = null;
+                playHostGong();
+            }, GONG_FALLBACK_MS)
+        };
+        sendGong(id);
+    };
 
     function sendBannerMedia() {
         if (window.__aliasBannerReady === false && !(currentBanner().src)) return false;
@@ -730,14 +817,24 @@
     if (bc) {
         bc.addEventListener('message', function (ev) {
             var d = ev && ev.data;
-            if (!d || d.type !== 'REQUEST_FULL') return;
+            if (!d) return;
+            if (d.type === 'GONG_ACK') {
+                onGongAck(d);
+                return;
+            }
+            if (d.type !== 'REQUEST_FULL') return;
             forceFullSyncAndSend();
         });
     }
 
     window.addEventListener('message', function (ev) {
         var d = ev && ev.data;
-        if (!d || d.type !== 'REQUEST_FULL') return;
+        if (!d) return;
+        if (d.type === 'GONG_ACK') {
+            onGongAck(d);
+            return;
+        }
+        if (d.type !== 'REQUEST_FULL') return;
         forceFullSyncAndSend();
     });
 
@@ -865,7 +962,11 @@
         'removeFlexibleTeam',
         'startFlexibleTeamEdit',
         'cancelFlexibleTeamEdit',
-        'saveFlexibleTeamEdit'
+        'saveFlexibleTeamEdit',
+        'moveFlexibleTeam',
+        'moveFlexibleTeamBy',
+        'moveFlexibleRoundSlot',
+        'moveFlexibleCallTeam'
     ].forEach(wrapPost);
 
     window.addEventListener('load', function () {

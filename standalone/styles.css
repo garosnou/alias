@@ -1328,7 +1328,7 @@ h2 {
 
 #flexible-teams-list.ft-density-dense .team-item:not(.team-item--editing) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.28rem 0.45rem;
 }
@@ -1390,7 +1390,7 @@ h2 {
 
     #flexible-teams-list.ft-density-lots .team-item:not(.team-item--editing) {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-columns: auto minmax(0, 1fr) auto;
         align-items: center;
         gap: 0.28rem 0.45rem;
     }
@@ -1432,6 +1432,76 @@ h2 {
     gap: 0.5rem;
     flex-shrink: 0;
     align-items: center;
+}
+
+.ft-order-btns {
+    display: flex;
+    flex-direction: column;
+    gap: 0.12rem;
+    flex-shrink: 0;
+    align-items: stretch;
+}
+
+.ft-order-btn {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: rgba(15, 23, 42, 0.35);
+    color: #fff;
+    border-radius: 6px;
+    min-width: 1.7rem;
+    min-height: 1.35rem;
+    padding: 0 0.28rem;
+    line-height: 1;
+    font-size: 0.72rem;
+    cursor: pointer;
+}
+
+.ft-order-btn:hover:not(:disabled) {
+    background: rgba(253, 224, 71, 0.28);
+    border-color: rgba(253, 224, 71, 0.55);
+}
+
+.ft-order-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.team-item--dragging {
+    opacity: 0.55;
+}
+
+.team-item--drag-over {
+    outline: 2px dashed rgba(253, 224, 71, 0.7);
+    outline-offset: 2px;
+}
+
+#flexible-teams-list .team-item:not(.team-item--editing) {
+    cursor: grab;
+}
+
+#flexible-teams-list .team-item button {
+    cursor: pointer;
+}
+
+#flexible-teams-list .team-item--dragging {
+    cursor: grabbing;
+}
+
+#flexible-teams-list.ft-density-lots .ft-order-btns {
+    flex-direction: row;
+    justify-content: flex-start;
+}
+
+.ft-call-card .ft-order-btns,
+.host-ft-score-card .ft-order-btns {
+    flex-direction: row;
+    justify-content: center;
+    margin-bottom: 0.15rem;
+}
+
+.ft-reorder-hint {
+    margin-top: 0.65rem;
+    font-size: 0.85rem;
 }
 
 #flexible-tournament-setup .teams-section-hint {

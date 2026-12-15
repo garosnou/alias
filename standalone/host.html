@@ -141,6 +141,20 @@
                 <p class="hint" id="game-banner-status"></p>
                 <input type="file" id="game-banner-file-input" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif,.jpg,.jpeg,.png,.webp,.gif" hidden>
             </div>
+
+            <div class="settings-group">
+                <label class="flexible-check-label" for="gong-enabled">
+                    <input type="checkbox" id="gong-enabled" checked>
+                    Звук гонга
+                </label>
+                <p class="hint">Короткий гонг, когда время хода истекает. Работает без интернета, в том числе с диска.</p>
+                <label for="gong-target">Где играть гонг:</label>
+                <select id="gong-target">
+                    <option value="hall" selected>Экран зала (если звук зала недоступен — у ведущего)</option>
+                    <option value="host">Только у ведущего</option>
+                    <option value="both">И в зале, и у ведущего</option>
+                </select>
+            </div>
             
             <div class="settings-buttons">
                 <button class="btn btn-primary" onclick="saveSettings()">Сохранить</button>
@@ -485,6 +499,19 @@
                     </label>
                     <p class="hint">По умолчанию выключено: когда время хода истекает, слово сразу пропадает у ведущего и в зале и считается неугаданным. Если включить — слово остаётся на экране, ведущий может засчитать или пропустить его.</p>
                 </div>
+                <div class="settings-group">
+                    <label class="flexible-check-label" for="flexible-gong-enabled">
+                        <input type="checkbox" id="flexible-gong-enabled" checked>
+                        Звук гонга
+                    </label>
+                    <p class="hint">Гонг на нуле таймера. По умолчанию играет в зале; если браузер блокирует звук проектора — у ведущего.</p>
+                    <label for="flexible-gong-target">Где играть гонг:</label>
+                    <select id="flexible-gong-target">
+                        <option value="hall" selected>Экран зала (если звук зала недоступен — у ведущего)</option>
+                        <option value="host">Только у ведущего</option>
+                        <option value="both">И в зале, и у ведущего</option>
+                    </select>
+                </div>
             </div>
 
             <div class="tournament-buttons flexible-setup-actions flexible-setup-actions--stacked">
@@ -497,7 +524,7 @@
             <div class="flexible-setup-col flexible-setup-col--teams">
             <div class="teams-section">
                 <h3>Команды</h3>
-                <p class="hint teams-section-hint">Кнопка «Играет» / «Не играет» — участие в следующем раунде.</p>
+                <p class="hint teams-section-hint">Кнопка «Играет» / «Не играет» — участие в следующем раунде. Стрелки или перетаскивание меняют порядок ходов (до 32 команд).</p>
                 <div class="add-team-form">
                     <h4>Добавить команду</h4>
                     <div class="form-group">
@@ -731,6 +758,7 @@
 
     <script src="bg/manifest.js"></script>
     <script src="media-store.js"></script>
+    <script src="gong.js"></script>
     <script src="words.js"></script>
     <script src="script.js"></script>
     <script src="host-bridge.js"></script>
