@@ -1279,6 +1279,8 @@
 
     var lastGongSeqHandled = 0;
     var gongBootstrapped = false;
+    var lastPrepSoundSeqHandled = 0;
+    var prepSoundBootstrapped = false;
 
     function postGongAck(seq, played) {
         var msg = { type: 'GONG_ACK', v: 1, seq: Number(seq) || 0, played: !!played, _ts: Date.now() };
@@ -1318,7 +1320,50 @@
         }
         if (!AliasGong.isUnlocked()) AliasGong.unlock();
         var ok = AliasGong.isUnlocked() && AliasGong.play();
+        if (!ok && typeof AliasGong.releaseClaim === 'function') AliasGong.releaseClaim(seq);
         postGongAck(seq, ok);
+    }
+
+    function postPrepSoundAck(seq, played) {
+        var msg = { type: 'PREP_SOUND_ACK', v: 1, seq: Number(seq) || 0, played: !!played, _ts: Date.now() };
+        if (bc) {
+            try {
+                bc.postMessage(msg);
+            } catch (e) {}
+        }
+        if (window.opener && !window.opener.closed) {
+            try {
+                window.opener.postMessage(msg, '*');
+            } catch (e2) {}
+        }
+    }
+
+    function maybePlayPrepSoundFromState(state) {
+        if (!state) return;
+        var seq = Number(state.prepSoundSeq) || 0;
+        if (!prepSoundBootstrapped) {
+            prepSoundBootstrapped = true;
+            lastPrepSoundSeqHandled = seq;
+            return;
+        }
+        if (seq < 1 || seq === lastPrepSoundSeqHandled) return;
+        lastPrepSoundSeqHandled = seq;
+        if (state.gongEnabled === false) {
+            postPrepSoundAck(seq, false);
+            return;
+        }
+        if (!window.AliasGong || typeof AliasGong.playPrepCue !== 'function' || typeof AliasGong.tryClaimPrep !== 'function') {
+            postPrepSoundAck(seq, false);
+            return;
+        }
+        if (!AliasGong.tryClaimPrep(seq)) {
+            postPrepSoundAck(seq, true);
+            return;
+        }
+        if (!AliasGong.isUnlocked()) AliasGong.unlock();
+        var ok = AliasGong.isUnlocked() && AliasGong.playPrepCue(state.prepSoundKind);
+        if (!ok && typeof AliasGong.releasePrepClaim === 'function') AliasGong.releasePrepClaim(seq);
+        postPrepSoundAck(seq, ok);
     }
 
     function setViews(state) {
@@ -1333,6 +1378,7 @@
             }
         }
         syncGameBannerFromState(state);
+        maybePlayPrepSoundFromState(state);
         maybePlayGongFromState(state);
         var phase = state.phase || 'idle';
         var screenId = state.screenId || '';
@@ -1884,6 +1930,7 @@
                 lastSeq = 0;
                 lastAppliedTs = 0;
                 gongBootstrapped = false;
+                prepSoundBootstrapped = false;
             }
         } else if (lastSession) {
             return;

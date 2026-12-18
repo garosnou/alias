@@ -1,11 +1,18 @@
 /**
- * Офлайн-гонг для турнирного зала (Web Audio, без внешних файлов).
+ * Офлайн-звуки раунда Alias (Web Audio, без внешних файлов):
+ * отсчёты подготовки 3 → 2 → 1, стартовый сигнал и гонг окончания времени.
  * Работает с http:// и file:// после жеста пользователя.
  */
 (function (global) {
     var ctx = null;
     var unlocked = false;
     var CLAIM_KEY = 'alias-standalone-gong-claim-v1';
+    var PREP_CLAIM_KEY = 'alias-standalone-prep-claim-v1';
+    var PREP_COUNT_FREQUENCIES = {
+        '3': 523.25,
+        '2': 659.25,
+        '1': 783.99
+    };
 
     function getCtx() {
         if (ctx) return ctx;
@@ -100,22 +107,98 @@
         }
     }
 
-    function tryClaim(seq) {
+    /** Короткий тон с мягкой атакой и затуханием для звуковых отсчётов подготовки. */
+    function scheduleBeep(c, start, frequency, type, amplitude, attack, duration) {
+        var osc = c.createOscillator();
+        var gain = c.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(frequency, start);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(amplitude, start + attack);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+        osc.connect(gain);
+        gain.connect(c.destination);
+        osc.start(start);
+        osc.stop(start + duration + 0.04);
+    }
+
+    /**
+     * Сигнал подготовки: '3', '2', '1' — восходящие отсчёты,
+     * 'go' — более длинный стартовый аккорд в момент начала раунда.
+     */
+    function playPrepCue(cue) {
+        var c = getCtx();
+        if (!c) return false;
+        if (c.state === 'suspended') {
+            try {
+                c.resume();
+            } catch (e) {}
+        }
+        if (c.state !== 'running') return false;
+        try {
+            var now = c.currentTime + 0.006;
+            var key = String(cue == null ? '' : cue);
+            if (key === 'go' || key === 'start') {
+                scheduleBeep(c, now, 1046.5, 'sine', 0.21, 0.008, 0.5);
+                scheduleBeep(c, now + 0.012, 1318.51, 'sine', 0.08, 0.008, 0.44);
+                scheduleBeep(c, now + 0.024, 1567.98, 'sine', 0.045, 0.008, 0.38);
+            } else {
+                var frequency = PREP_COUNT_FREQUENCIES[key] || 659.25;
+                scheduleBeep(c, now, frequency, 'triangle', 0.17, 0.006, 0.2);
+                scheduleBeep(c, now, frequency * 2, 'sine', 0.055, 0.005, 0.25);
+            }
+            unlocked = true;
+            return true;
+        } catch (err) {
+            return false;
+        }
+    }
+
+    function tryClaimWithKey(key, seq) {
         var n = Number(seq) || 0;
         if (n < 1) return false;
         try {
-            var existing = localStorage.getItem(CLAIM_KEY);
+            var now = Date.now();
+            var existing = localStorage.getItem(key);
             if (existing) {
                 var prev = JSON.parse(existing);
-                if (prev && Number(prev.seq) === n) return false;
+                // Прежняя метка того же сигнала не должна глушить звук после перезагрузки ведущего.
+                if (prev && Number(prev.seq) === n && now - Number(prev.at || 0) < 3000) return false;
             }
-            var token = String(Date.now()) + '-' + Math.random().toString(36).slice(2);
-            localStorage.setItem(CLAIM_KEY, JSON.stringify({ seq: n, token: token }));
-            var check = JSON.parse(localStorage.getItem(CLAIM_KEY) || '{}');
+            var token = String(now) + '-' + Math.random().toString(36).slice(2);
+            localStorage.setItem(key, JSON.stringify({ seq: n, token: token, at: now }));
+            var check = JSON.parse(localStorage.getItem(key) || '{}');
             return check && check.token === token;
         } catch (e) {
             return true;
         }
+    }
+
+    function releaseClaimWithKey(key, seq) {
+        var n = Number(seq) || 0;
+        if (n < 1) return;
+        try {
+            var existing = localStorage.getItem(key);
+            if (!existing) return;
+            var prev = JSON.parse(existing);
+            if (prev && Number(prev.seq) === n) localStorage.removeItem(key);
+        } catch (e) {}
+    }
+
+    function tryClaim(seq) {
+        return tryClaimWithKey(CLAIM_KEY, seq);
+    }
+
+    function tryClaimPrep(seq) {
+        return tryClaimWithKey(PREP_CLAIM_KEY, seq);
+    }
+
+    function releaseClaim(seq) {
+        releaseClaimWithKey(CLAIM_KEY, seq);
+    }
+
+    function releasePrepClaim(seq) {
+        releaseClaimWithKey(PREP_CLAIM_KEY, seq);
     }
 
     function bindUnlockOnGesture(target) {
@@ -136,7 +219,11 @@
         unlock: unlock,
         isUnlocked: isUnlocked,
         play: play,
+        playPrepCue: playPrepCue,
         tryClaim: tryClaim,
+        tryClaimPrep: tryClaimPrep,
+        releaseClaim: releaseClaim,
+        releasePrepClaim: releasePrepClaim,
         bindUnlockOnGesture: bindUnlockOnGesture
     };
 })(typeof window !== 'undefined' ? window : this);

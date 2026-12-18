@@ -32,12 +32,15 @@ let settings = {
     gameTime: 60,
     category: 'general',
     wordSource: 'builtin', // builtin | custom | themes
-    /** Звук гонга при обнулении таймера раунда (зал + запасной на ведущем) */
+    /** Звуки раунда: подготовка 3→2→1, старт и гонг при обнулении таймера (зал + запасной на ведущем) */
     gongSound: true
 };
 
 /** Счётчик сигналов гонга для синхронизации host ↔ display */
 let aliasGongSeq = 0;
+/** Счётчик и вид звуковых сигналов подготовки (3, 2, 1, go) для синхронизации host ↔ display */
+let aliasPrepSoundSeq = 0;
+let aliasPrepSoundKind = '';
 
 // Хранилище пользовательских слов (в памяти)
 let CUSTOM_WORDS = null;
@@ -1840,6 +1843,7 @@ function resetGameUI() {
         clearInterval(competitiveState.prepTimer);
         competitiveState.prepTimer = null;
     }
+    if (typeof window.__aliasStandaloneCancelPrepSound === 'function') window.__aliasStandaloneCancelPrepSound();
 
     // Сбрасываем базовое состояние игры (не запущена)
     gameState.isPlaying = false;
@@ -2036,6 +2040,7 @@ function stopGameTimers() {
         clearInterval(competitiveState.prepTimer);
         competitiveState.prepTimer = null;
     }
+    if (typeof window.__aliasStandaloneCancelPrepSound === 'function') window.__aliasStandaloneCancelPrepSound();
 }
 
 function finalizePairLegOrShowResults() {
@@ -2443,6 +2448,16 @@ function triggerRoundGong() {
     }
 }
 
+/** Звуковой отсчёт подготовки: зал играет первым, ведущий — запасной. */
+function triggerRoundPrepSound(kind) {
+    if (!isGongSoundEnabled()) return;
+    aliasPrepSoundSeq = (aliasPrepSoundSeq || 0) + 1;
+    aliasPrepSoundKind = String(kind || '');
+    if (typeof window.__aliasStandaloneNotifyPrepSound === 'function') {
+        window.__aliasStandaloneNotifyPrepSound(aliasPrepSoundSeq, aliasPrepSoundKind);
+    }
+}
+
 // Запуск таймера
 function startTimer() {
     if (gameState.timerInterval) {
@@ -2477,6 +2492,7 @@ function startRoundPreparation(seconds, playerName, onComplete, options) {
     let left = Math.max(0, parseInt(seconds, 10) || 0);
     if (countdownEl) countdownEl.textContent = String(left);
     if (prep) prep.style.display = '';
+    if (left > 0) triggerRoundPrepSound(left);
     if (typeof updateHostPlayingScoreboard === 'function') updateHostPlayingScoreboard();
     if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
     if (competitiveState && competitiveState.prepTimer) {
@@ -2493,6 +2509,7 @@ function startRoundPreparation(seconds, playerName, onComplete, options) {
     competitiveState.prepTimer = setInterval(() => {
         left--;
         if (countdownEl) countdownEl.textContent = String(Math.max(left, 0));
+        if (left > 0) triggerRoundPrepSound(left);
         if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
         if (left <= 0) {
             clearInterval(competitiveState.prepTimer);
@@ -2501,6 +2518,8 @@ function startRoundPreparation(seconds, playerName, onComplete, options) {
             if (titleEl) titleEl.textContent = defaultTitle;
             if (typeof updateHostPlayingScoreboard === 'function') updateHostPlayingScoreboard();
             if (typeof onComplete === 'function') onComplete();
+            triggerRoundPrepSound('go');
+            if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
         }
     }, 1000);
 }
@@ -2786,6 +2805,7 @@ function endGame() {
         clearInterval(competitiveState.prepTimer);
         competitiveState.prepTimer = null;
     }
+    if (typeof window.__aliasStandaloneCancelPrepSound === 'function') window.__aliasStandaloneCancelPrepSound();
     
     // Помечаем слова как использованные (только для пользовательских пакетов)
     if (settings.wordSource === 'custom' && CUSTOM_WORDS) {
@@ -4112,6 +4132,12 @@ window.isGongSoundEnabled = isGongSoundEnabled;
 window.getAliasGongSeq = function () {
     return aliasGongSeq || 0;
 };
+window.getAliasPrepSoundSeq = function () {
+    return aliasPrepSoundSeq || 0;
+};
+window.getAliasPrepSoundKind = function () {
+    return aliasPrepSoundKind || '';
+};
 window.moveFlexibleTeam = moveFlexibleTeam;
 
 // -------------------------
@@ -4902,6 +4928,7 @@ function finalizeFlexibleTurnFromGame() {
         clearInterval(competitiveState.prepTimer);
         competitiveState.prepTimer = null;
     }
+    if (typeof window.__aliasStandaloneCancelPrepSound === 'function') window.__aliasStandaloneCancelPrepSound();
 
     if (settings.wordSource === 'custom' && CUSTOM_WORDS) {
         markWordsAsUsed();
@@ -5432,17 +5459,21 @@ function startCompetitivePreparation() {
     let left = competitiveState.prepSeconds;
     if (countdownEl) countdownEl.textContent = String(left);
     if (prep) prep.style.display = '';
+    if (left > 0) triggerRoundPrepSound(left);
     if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
     clearInterval(competitiveState.prepTimer);
     competitiveState.prepTimer = setInterval(() => {
         left--;
         if (countdownEl) countdownEl.textContent = String(Math.max(left, 0));
+        if (left > 0) triggerRoundPrepSound(left);
         if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
         if (left <= 0) {
             clearInterval(competitiveState.prepTimer);
             if (prep) prep.style.display = 'none';
             startTimer();
             showCurrentWord();
+            triggerRoundPrepSound('go');
+            if (typeof window.__aliasStandaloneHostPush === 'function') window.__aliasStandaloneHostPush(null);
         }
     }, 1000);
 }

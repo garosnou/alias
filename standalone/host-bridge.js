@@ -9,6 +9,11 @@
     var msgSeq = 0;
     /* Новая вкладка ведущего — новый сеанс. Иначе зал, уже открытый, отбрасывает кадры: счётчик _seq начинается с 1, а у зала последний номер ещё от прошлого сеанса. */
     var hostSession = Date.now();
+    /* Новый сеанс ведущего начинает звуковые счётчики заново — убираем метки прошлого сеанса. */
+    try {
+        localStorage.removeItem('alias-standalone-gong-claim-v1');
+        localStorage.removeItem('alias-standalone-prep-claim-v1');
+    } catch (eClaimReset) {}
     var lastBannerRevSentWithSrc = -1;
     var lastThemeCoverSent = '';
     window.__aliasBannerForceSync = true;
@@ -607,6 +612,8 @@
                 finalWordPhase: !!(gs && gs.finalWordPhase),
                 gongEnabled: typeof isGongSoundEnabled === 'function' ? isGongSoundEnabled() : true,
                 gongSeq: typeof getAliasGongSeq === 'function' ? getAliasGongSeq() : 0,
+                prepSoundSeq: typeof getAliasPrepSoundSeq === 'function' ? getAliasPrepSoundSeq() : 0,
+                prepSoundKind: typeof getAliasPrepSoundKind === 'function' ? getAliasPrepSoundKind() : '',
                 idleBgFiles:
                     typeof getHallBgFileList === 'function' ? getHallBgFileList() : [],
                 idleBgChoice:
@@ -744,7 +751,8 @@
         if (!window.AliasGong) return;
         if (!AliasGong.tryClaim(seq)) return;
         if (!AliasGong.isUnlocked()) AliasGong.unlock();
-        if (AliasGong.isUnlocked()) AliasGong.play();
+        var ok = AliasGong.isUnlocked() && AliasGong.play();
+        if (!ok && typeof AliasGong.releaseClaim === 'function') AliasGong.releaseClaim(seq);
     }
 
     function scheduleGongFallback(seq) {
@@ -772,11 +780,71 @@
         playGongOnHost(seq);
     }
 
+    /* Звуковые отсчёты подготовки идут коротко, поэтому запасной запуск у ведущего — быстрее гонга. */
+    var PREP_FALLBACK_MS = 140;
+    var pendingPrepSeq = 0;
+    var pendingPrepKind = '';
+    var prepFallbackTimer = null;
+
+    function clearPrepFallback() {
+        if (prepFallbackTimer) {
+            clearTimeout(prepFallbackTimer);
+            prepFallbackTimer = null;
+        }
+    }
+
+    function playPrepOnHost(seq, kind) {
+        if (typeof isGongSoundEnabled === 'function' && !isGongSoundEnabled()) return;
+        if (!window.AliasGong || typeof AliasGong.playPrepCue !== 'function') return;
+        if (!AliasGong.tryClaimPrep(seq)) return;
+        if (!AliasGong.isUnlocked()) AliasGong.unlock();
+        var ok = AliasGong.isUnlocked() && AliasGong.playPrepCue(kind);
+        if (!ok && typeof AliasGong.releasePrepClaim === 'function') AliasGong.releasePrepClaim(seq);
+    }
+
+    function schedulePrepFallback(seq, kind) {
+        pendingPrepSeq = seq;
+        pendingPrepKind = kind;
+        clearPrepFallback();
+        prepFallbackTimer = setTimeout(function () {
+            prepFallbackTimer = null;
+            if (pendingPrepSeq !== seq) return;
+            playPrepOnHost(seq, kind);
+            pendingPrepSeq = 0;
+            pendingPrepKind = '';
+        }, PREP_FALLBACK_MS);
+    }
+
+    function onPrepSoundAck(d) {
+        if (!d || d.type !== 'PREP_SOUND_ACK') return;
+        var seq = Number(d.seq) || 0;
+        if (!seq || seq !== pendingPrepSeq) return;
+        var kind = pendingPrepKind;
+        clearPrepFallback();
+        pendingPrepSeq = 0;
+        pendingPrepKind = '';
+        if (d.played) return;
+        playPrepOnHost(seq, kind);
+    }
+
     window.__aliasStandaloneNotifyGong = function (seq) {
         var n = Number(seq) || 0;
         if (n < 1) return;
         send(null);
         scheduleGongFallback(n);
+    };
+
+    window.__aliasStandaloneNotifyPrepSound = function (seq, kind) {
+        var n = Number(seq) || 0;
+        if (n < 1) return;
+        send(null);
+        schedulePrepFallback(n, String(kind == null ? '' : kind));
+    };
+
+    window.__aliasStandaloneCancelPrepSound = function () {
+        clearPrepFallback();
+        pendingPrepSeq = 0;
+        pendingPrepKind = '';
     };
 
     if (bc) {
@@ -785,6 +853,10 @@
             if (!d) return;
             if (d.type === 'GONG_ACK') {
                 onGongAck(d);
+                return;
+            }
+            if (d.type === 'PREP_SOUND_ACK') {
+                onPrepSoundAck(d);
                 return;
             }
             if (d.type !== 'REQUEST_FULL') return;
@@ -797,6 +869,10 @@
         if (!d) return;
         if (d.type === 'GONG_ACK') {
             onGongAck(d);
+            return;
+        }
+        if (d.type === 'PREP_SOUND_ACK') {
+            onPrepSoundAck(d);
             return;
         }
         if (d.type !== 'REQUEST_FULL') return;
